@@ -124,23 +124,23 @@ static void text(TTF_Font *f, const char *s, int x, int y, int maxw, SDL_Color c
 }
 
 static void draw(int sel, int top) {
-    SDL_Color white = {235, 240, 230, 255}, grey = {140, 155, 135, 255}, green = {185, 225, 90, 255};
+    SDL_Color white = {232, 238, 248, 255}, grey = {132, 148, 168, 255}, green = {90, 190, 235, 255};
     char s[64];
-    box(0, 0, 1280, 720, 24, 34, 22);
-    box(60, 36, 5, 46, 185, 225, 90);
-    text(big, "MW2 Mod Loader", 78, 34, 600, white);
-    text(small, "By SwitchBrew", 440, 56, 300, grey);
+    box(0, 0, 1280, 720, 18, 26, 40);
+    box(60, 36, 5, 46, 90, 190, 235);
+    text(big, "Switch NX MW2 Loader", 78, 34, 600, white);
+    text(small, "By SwitchBrew", 530, 56, 300, grey);
     text(small, "Script mods", 64, 112, 300, grey);
     snprintf(s, sizeof s, "%d/%d", sel + 1, count);
     text(small, s, 710, 112, 100, grey);
     for (int i = top; i < count && i < top + ROWS; i++) {
         int y = 144 + (i - top) * 54;
-        if (i == sel) { box(60, y, 710, 48, 60, 84, 44); box(60, y, 4, 48, 185, 225, 90); }
+        if (i == sel) { box(60, y, 710, 48, 40, 66, 100); box(60, y, 4, 48, 90, 190, 235); }
         text(med, names[i], 80, y + 8, 580, white);
         if (!strcmp(names[i], active)) text(small, "Active", 690, y + 13, 70, green);
     }
-    box(810, 112, 410, 2, 185, 225, 90);
-    box(810, 114, 410, 220, 32, 45, 29);
+    box(810, 112, 410, 2, 90, 190, 235);
+    box(810, 114, 410, 220, 26, 38, 58);
     text(small, "Currently active", 830, 134, 370, grey);
     text(med, active, 830, 164, 370, white);
     text(small, "Selected", 830, 230, 370, grey);
