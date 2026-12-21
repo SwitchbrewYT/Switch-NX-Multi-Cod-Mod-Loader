@@ -8,54 +8,74 @@
 #include <strings.h>
 #include <sys/stat.h>
 
-#define ROOT "sdmc:/switch/mw2loader"
-#define MODS ROOT "/mods"
-#define BACKUP ROOT "/original.bak"
-#define STATE ROOT "/active.txt"
-#define CONFIG ROOT "/target.txt"
+#define GAME "sdmc:/atmosphere/contents/01F2D6C0A9E40000"
+#define MODS GAME "/mods"
+#define CFG GAME "/mw2mp.toml"
 #define MAX 128
 #define ROWS 9
 
 static char names[MAX][256] = {"No mod"}, active[256] = "No mod";
-static char target[512] = "sdmc:/switch/mw2/patch_mp.ff"; /* change in target.txt */
-static char status[128] = "Close MW2 before injecting.";
+static char status[128] = "Close MW2 before changing mods.";
 static int count = 1;
 
-static int exists(const char *p) { struct stat s; return stat(p, &s) == 0; }
-
-static int readLine(const char *p, char *out, int n) {
-    FILE *f = fopen(p, "r");
-    if (!f) return 0;
-    int ok = fgets(out, n, f) != NULL;
-    fclose(f);
-    if (ok) out[strcspn(out, "\r\n")] = 0;
-    return ok;
+/* Whole file into memory, NUL terminated. Missing file gives an empty buffer. */
+static char *slurp(const char *p, long *len) {
+    FILE *f = fopen(p, "rb");
+    char *b;
+    long n = 0;
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        n = ftell(f);
+        rewind(f);
+    }
+    if (n < 0 || n > (1 << 20) || !(b = malloc(n + 1))) { if (f) fclose(f); return NULL; }
+    if (f) { if (fread(b, 1, n, f) != (size_t)n) { fclose(f); free(b); return NULL; } fclose(f); }
+    b[n] = 0;
+    *len = n;
+    return b;
 }
 
-static int writeLine(const char *p, const char *s) {
-    FILE *f = fopen(p, "w");
-    if (!f) return 0;
-    int ok = fputs(s, f) >= 0;
-    return (fclose(f) == 0) && ok;
+static int isKey(const char *l) {
+    while (*l == ' ' || *l == '\t') l++;
+    if (strncmp(l, "mw2mp_mod", 9)) return 0;
+    return l[9] == ' ' || l[9] == '\t' || l[9] == '=';
 }
 
-/* Copy to a temp file first, so a failed copy never leaves a half patch */
-static int copyFile(const char *src, const char *dst) {
-    static char buf[1 << 16];
-    char tmp[600];
-    snprintf(tmp, sizeof tmp, "%s.tmp", dst);
-    FILE *in = fopen(src, "rb");
-    if (!in) return 0;
-    FILE *out = fopen(tmp, "wb");
-    if (!out) { fclose(in); return 0; }
-    size_t n;
-    int ok = 1;
-    while (ok && (n = fread(buf, 1, sizeof buf, in)) > 0) ok = fwrite(buf, 1, n, out) == n;
-    if (ferror(in)) ok = 0;
-    fclose(in);
-    if (fclose(out)) ok = 0;
-    if (ok) { remove(dst); ok = rename(tmp, dst) == 0; }
-    else remove(tmp);
+static void readActive(void) {
+    long n;
+    char *b = slurp(CFG, &n), *l, *q;
+    strcpy(active, "No mod");
+    if (!b) return;
+    for (l = b; l && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : NULL) {
+        if (!isKey(l)) continue;
+        q = strchr(l, '"');
+        if (q) {
+            char *e = strchr(q + 1, '"');
+            if (e && e > q + 1 && e - q - 1 < 255) { snprintf(active, 256, "%.*s", (int)(e - q - 1), q + 1); break; }
+        }
+    }
+    free(b);
+}
+
+/* Rewrites mw2mp_mod, keeping every other line. The key goes first so it stays out of any [table]. */
+static int setMod(const char *name) {
+    long n;
+    char *b = slurp(CFG, &n), *l, *nx;
+    FILE *f;
+    int ok;
+    if (!b) return 0;
+    f = fopen(CFG ".tmp", "wb");
+    if (!f) { free(b); return 0; }
+    ok = fprintf(f, "mw2mp_mod = \"%s\"\n", name) > 0;
+    for (l = b; ok && *l; l = nx) {
+        nx = strchr(l, '\n');
+        nx = nx ? nx + 1 : l + strlen(l);
+        if (!isKey(l)) ok = fwrite(l, 1, nx - l, f) == (size_t)(nx - l);
+    }
+    if (fclose(f)) ok = 0;
+    free(b);
+    if (ok) { remove(CFG); ok = rename(CFG ".tmp", CFG) == 0; }
+    else remove(CFG ".tmp");
     return ok;
 }
 
@@ -64,41 +84,23 @@ static int cmp(const void *a, const void *b) { return strcasecmp(a, b); }
 static void scan(void) {
     DIR *d = opendir(MODS);
     struct dirent *e;
-    if (!d) return;
+    struct stat s;
+    char p[600];
+    if (!d) { strcpy(status, "No mods folder found. Check the game folder."); return; }
     while (count < MAX && (e = readdir(d))) {
-        char *dot = strrchr(e->d_name, '.');
-        if (e->d_name[0] == '.' || !dot || strcasecmp(dot, ".ff")) continue;
-        snprintf(names[count++], 256, "%.*s", (int)(dot - e->d_name), e->d_name);
+        if (e->d_name[0] == '.' || strpbrk(e->d_name, "\"\\")) continue;
+        snprintf(p, sizeof p, MODS "/%s", e->d_name);
+        if (stat(p, &s) == 0 && S_ISDIR(s.st_mode)) snprintf(names[count++], 256, "%s", e->d_name);
     }
     closedir(d);
     qsort(names[1], count - 1, 256, cmp);
 }
 
 static void apply(int i) {
-    char src[600], prev[256];
-    int hasState = readLine(STATE, prev, sizeof prev);
-    int ok;
-    /* Save the clean file only while no mod is installed */
-    if ((hasState && !strcmp(active, "No mod")) || (!hasState && !exists(BACKUP))) {
-        if (exists(target)) {
-            if (!copyFile(target, BACKUP)) { strcpy(status, "Backup failed. Nothing changed."); return; }
-        } else remove(BACKUP);
-    }
-    if (!writeLine(STATE, names[i])) { strcpy(status, "SD write failed. Nothing changed."); return; }
-    if (i == 0) {
-        if (exists(BACKUP)) ok = copyFile(BACKUP, target);
-        else ok = !exists(target) || remove(target) == 0;
-    } else {
-        snprintf(src, sizeof src, MODS "/%s.ff", names[i]);
-        ok = copyFile(src, target);
-    }
-    if (ok) {
+    if (setMod(i ? names[i] : "")) {
         strcpy(active, names[i]);
-        strcpy(status, i ? "Injected. Start the game." : "Mods disabled.");
-    } else {
-        writeLine(STATE, active);
-        strcpy(status, "Failed. Check the path in target.txt.");
-    }
+        strcpy(status, i ? "Mod set. Start Multiplayer." : "Mods disabled.");
+    } else strcpy(status, "Could not write mw2mp.toml. Nothing changed.");
 }
 
 static SDL_Renderer *ren;
@@ -126,9 +128,9 @@ static void draw(int sel, int top) {
     char s[64];
     box(0, 0, 1280, 720, 24, 34, 22);
     box(60, 36, 5, 46, 185, 225, 90);
-    text(big, "MW2 Patch Loader", 78, 34, 600, white);
-    text(small, "By SwitchBrew", 470, 56, 300, grey);
-    text(small, "Patch library", 64, 112, 300, grey);
+    text(big, "MW2 Mod Loader", 78, 34, 600, white);
+    text(small, "By SwitchBrew", 440, 56, 300, grey);
+    text(small, "Script mods", 64, 112, 300, grey);
     snprintf(s, sizeof s, "%d/%d", sel + 1, count);
     text(small, s, 710, 112, 100, grey);
     for (int i = top; i < count && i < top + ROWS; i++) {
@@ -144,19 +146,16 @@ static void draw(int sel, int top) {
     text(small, "Selected", 830, 230, 370, grey);
     text(med, names[sel], 830, 260, 370, green);
     text(small, status, 64, 650, 800, grey);
-    text(small, sel ? "A  Inject     + / B  Exit" : "A  Disable     + / B  Exit", 960, 650, 300, white);
+    text(small, sel ? "A  Enable     + / B  Exit" : "A  Disable     + / B  Exit", 960, 650, 300, white);
     SDL_RenderPresent(ren);
 }
 
 int main(void) {
-    mkdir("sdmc:/switch", 0777);
-    mkdir(ROOT, 0777);
-    mkdir(MODS, 0777);
-    if (!readLine(CONFIG, target, sizeof target)) writeLine(CONFIG, target);
-    readLine(STATE, active, sizeof active);
-    scan();
-
     PlFontData font;
+    PadState pad;
+    int sel = 0, top = 0;
+    readActive();
+    scan();
     if (R_FAILED(plInitialize(PlServiceType_User))) return 1;
     plGetSharedFontByType(&font, PlSharedFontType_Standard);
     SDL_Init(SDL_INIT_VIDEO);
@@ -166,11 +165,8 @@ int main(void) {
     big = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 34);
     med = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 24);
     small = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 18);
-
-    PadState pad;
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&pad);
-    int sel = 0, top = 0;
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 k = padGetButtonsDown(&pad);
