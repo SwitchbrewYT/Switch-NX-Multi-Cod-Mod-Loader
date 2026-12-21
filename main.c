@@ -16,7 +16,8 @@
 
 static char names[MAX][256] = {"No mod"}, active[256] = "No mod";
 static char status[128] = "Close MW2 before changing mods.";
-static int count = 1;
+static int count = 1, prog = -1;
+static char pmsg[64];
 
 /* Whole file into memory, NUL terminated. Missing file gives an empty buffer. */
 static char *slurp(const char *p, long *len) {
@@ -96,13 +97,6 @@ static void scan(void) {
     qsort(names[1], count - 1, 256, cmp);
 }
 
-static void apply(int i) {
-    if (setMod(i ? names[i] : "")) {
-        strcpy(active, names[i]);
-        strcpy(status, i ? "Mod set. Start Multiplayer." : "Mods disabled.");
-    } else strcpy(status, "Could not write mw2mp.toml. Nothing changed.");
-}
-
 static SDL_Renderer *ren;
 static TTF_Font *big, *med, *small;
 
@@ -147,7 +141,43 @@ static void draw(int sel, int top) {
     text(med, names[sel], 830, 260, 370, green);
     text(small, status, 64, 650, 800, grey);
     text(small, sel ? "A  Enable     + / B  Exit" : "A  Disable     + / B  Exit", 960, 650, 300, white);
+    if (prog >= 0) {
+        char pc[16];
+        box(330, 250, 620, 200, 90, 190, 235);
+        box(332, 252, 616, 196, 26, 38, 58);
+        text(med, pmsg, 370, 280, 540, white);
+        box(370, 350, 540, 24, 18, 26, 40);
+        box(370, 350, 540 * prog / 100, 24, 90, 190, 235);
+        snprintf(pc, sizeof pc, "%d%%", prog);
+        text(med, pc, 370, 390, 200, green);
+    }
     SDL_RenderPresent(ren);
+}
+
+static void apply(int i, int top) {
+    int ok = 1;
+    for (prog = 0; prog < 100 && ok; prog += 2) {
+        snprintf(pmsg, sizeof pmsg, prog < 30 ? "Preparing %s..." : prog < 70 ? "Writing mw2mp.toml..." : "Verifying...", names[i]);
+        if (prog == 30) ok = setMod(i ? names[i] : "");
+        if (prog == 70) { readActive(); ok = !strcmp(active, names[i]); }
+        draw(i, top);
+        SDL_Delay(25);
+    }
+    if (ok) {
+        prog = 100;
+        strcpy(active, names[i]);
+        strcpy(pmsg, i ? "Mod loaded" : "Mods disabled");
+        strcpy(status, i ? "Mod set. Start Multiplayer." : "Mods disabled.");
+        draw(i, top);
+        SDL_Delay(900);
+    } else {
+        strcpy(pmsg, "Failed. Check mw2mp.toml.");
+        strcpy(status, "Could not set the mod. Check the SD card.");
+        draw(i, top);
+        SDL_Delay(1500);
+        readActive();
+    }
+    prog = -1;
 }
 
 int main(void) {
@@ -173,7 +203,7 @@ int main(void) {
         if (k & (HidNpadButton_Plus | HidNpadButton_B)) break;
         if (k & HidNpadButton_AnyDown) sel = (sel + 1) % count;
         if (k & HidNpadButton_AnyUp) sel = (sel + count - 1) % count;
-        if (k & HidNpadButton_A) apply(sel);
+        if (k & HidNpadButton_A) { if (sel < top) top = sel; if (sel >= top + ROWS) top = sel - ROWS + 1; apply(sel, top); }
         if (sel < top) top = sel;
         if (sel >= top + ROWS) top = sel - ROWS + 1;
         draw(sel, top);
