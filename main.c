@@ -12,7 +12,8 @@
 #define GAME "sdmc:/atmosphere/contents/01F2D6C0A9E40000"
 #define MODS GAME "/mods"
 #define CFG GAME "/mw2mp.toml"
-#define BG "sdmc:/switch/mw2loader/background.png"
+#define ROOT "sdmc:/switch/mw2loader"
+#define MAXBG 64
 #define SETFILE "sdmc:/switch/mw2loader/settings.txt"
 #define MAX 128
 #define ROWS 9
@@ -29,6 +30,8 @@ static const Theme themes[] = {
 static int themeIdx = 0, dim = 60, anim = 1;
 static const Theme *th = &themes[0];
 static int count = 1, prog = -1;
+static char bgNames[MAXBG][256] = {"None"}, curBg[256] = "background.png";
+static int bgCount = 1, bgIdx = 0, bgFail = 0;
 static char pmsg[64];
 
 /* Whole file into memory, NUL terminated. Missing file gives an empty buffer. */
@@ -112,14 +115,23 @@ static void scan(void) {
 static void saveSettings(void) {
     FILE *f = fopen(SETFILE, "w");
     if (!f) return;
-    fprintf(f, "%d %d %d\n", themeIdx, dim, anim);
+    fprintf(f, "%d %d %d\n%s\n", themeIdx, dim, anim, curBg);
     fclose(f);
 }
 
 static void loadSettings(void) {
     int t = 0, d = 60, a = 1;
     FILE *f = fopen(SETFILE, "r");
-    if (f) { if (fscanf(f, "%d %d %d", &t, &d, &a) == 3) { themeIdx = t; dim = d; anim = a; } fclose(f); }
+    if (f) { if (fscanf(f, "%d %d %d", &t, &d, &a) == 3) {
+            char line[256];
+            themeIdx = t; dim = d; anim = a;
+            if (fgets(line, sizeof line, f) && fgets(line, sizeof line, f)) {
+                line[strcspn(line, "\r\n")] = 0;
+                if (line[0]) snprintf(curBg, sizeof curBg, "%s", line);
+            }
+        }
+        fclose(f);
+    }
     if (themeIdx < 0 || themeIdx > 3) themeIdx = 0;
     if (dim < 0 || dim > 80) dim = 60;
     anim = anim != 0;
@@ -129,6 +141,39 @@ static void loadSettings(void) {
 static SDL_Renderer *ren;
 static TTF_Font *big, *med, *small;
 static SDL_Texture *bg;
+
+static void rescanBg(void) {
+    DIR *d = opendir(ROOT);
+    struct dirent *e;
+    bgCount = 1;
+    if (d) {
+        while (bgCount < MAXBG && (e = readdir(d))) {
+            char *dot = strrchr(e->d_name, '.');
+            if (e->d_name[0] == '.' || !dot) continue;
+            if (strcasecmp(dot, ".png") && strcasecmp(dot, ".jpg") && strcasecmp(dot, ".jpeg")) continue;
+            snprintf(bgNames[bgCount++], 256, "%s", e->d_name);
+        }
+        closedir(d);
+    }
+    qsort(bgNames[1], bgCount - 1, 256, cmp);
+    bgIdx = 0;
+    for (int i = 1; i < bgCount; i++) if (!strcmp(bgNames[i], curBg)) bgIdx = i;
+    snprintf(curBg, sizeof curBg, "%s", bgNames[bgIdx]);
+}
+
+static void loadBg(void) {
+    char p[600];
+    SDL_Surface *sf;
+    if (bg) { SDL_DestroyTexture(bg); bg = NULL; }
+    bgFail = 0;
+    if (!bgIdx) return;
+    snprintf(p, sizeof p, ROOT "/%s", bgNames[bgIdx]);
+    sf = IMG_Load(p);
+    if (!sf) { bgFail = 1; return; }
+    bg = SDL_CreateTextureFromSurface(ren, sf);
+    SDL_FreeSurface(sf);
+    if (!bg) bgFail = 1;
+}
 
 static void box(int x, int y, int w, int h, Uint8 r, Uint8 g, Uint8 b) {
     SDL_Rect q = {x, y, w, h};
@@ -207,27 +252,30 @@ static void draw(int sel, int top) {
     SDL_RenderPresent(ren);
 }
 
-#define SROWS 3
+#define SROWS 4
 
 static void drawSettings(int sel) {
     SDL_Color white = {232, 238, 248, 255}, grey = {132, 148, 168, 255};
     SDL_Color green = {th->acc[0], th->acc[1], th->acc[2], 255};
-    char v[32];
-    const char *label[SROWS] = {"Accent colour", "Background dimming", "Loading bar"};
+    char v[300], n[96];
+    const char *label[SROWS] = {"Accent colour", "Background dimming", "Loading bar", "Background"};
     drawBg();
     drawHeader("Settings", white);
     for (int i = 0; i < SROWS; i++) {
         int y = 130 + i * 72;
         if (i == 0) snprintf(v, sizeof v, "<  %s  >", themes[themeIdx].name);
         else if (i == 1) snprintf(v, sizeof v, "<  %d%%  >", dim);
-        else snprintf(v, sizeof v, "<  %s  >", anim ? "On" : "Off");
+        else if (i == 2) snprintf(v, sizeof v, "<  %s  >", anim ? "On" : "Off");
+        else snprintf(v, sizeof v, "<  %s  >", bgNames[bgIdx]);
         boxc(60, y, 1160, 60, i == sel ? th->row : th->panel);
         if (i == sel) boxc(60, y, 4, 60, th->acc);
         text(med, label[i], 90, y + 16, 500, white);
         text(med, v, 860, y + 16, 300, i == sel ? green : grey);
         if (i == 0) boxc(1170, y + 18, 24, 24, th->acc);
     }
-    text(small, bg ? "Background: /switch/mw2loader/background.png" : "No background.png found, using plain colour.", 64, 380, 900, grey);
+    snprintf(n, sizeof n, "%d image%s found in /switch/mw2loader/ (PNG or JPG)", bgCount - 1, bgCount == 2 ? "" : "s");
+    text(small, n, 64, 430, 900, grey);
+    if (bgFail) text(small, "Could not load that image. Try a smaller PNG or JPG.", 64, 460, 900, grey);
     text(small, "Changes save automatically.", 64, 650, 500, grey);
     text(small, "Up/Down  Select     Left/Right  Change     B  Back", 640, 650, 580, white);
     SDL_RenderPresent(ren);
@@ -269,7 +317,12 @@ static void apply(int i, int top) {
 static void change(int row, int dir) {
     if (row == 0) { themeIdx = (themeIdx + 4 + dir) % 4; th = &themes[themeIdx]; }
     else if (row == 1) { dim += dir * 10; if (dim < 0) dim = 0; if (dim > 80) dim = 80; }
-    else anim = !anim;
+    else if (row == 2) anim = !anim;
+    else {
+        bgIdx = (bgIdx + bgCount + dir) % bgCount;
+        snprintf(curBg, sizeof curBg, "%s", bgNames[bgIdx]);
+        loadBg();
+    }
     saveSettings();
 }
 
@@ -278,7 +331,7 @@ int main(void) {
     PadState pad;
     SDL_Event ev;
     int sel = 0, top = 0, page = 0, srow = 0;
-    mkdir("sdmc:/switch/mw2loader", 0777);
+    mkdir(ROOT, 0777);
     loadSettings();
     readActive();
     scan();
@@ -289,8 +342,8 @@ int main(void) {
     SDL_Window *win = SDL_CreateWindow("", 0, 0, 1280, 720, 0);
     ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
-    SDL_Surface *bs = IMG_Load(BG);
-    if (bs) { bg = SDL_CreateTextureFromSurface(ren, bs); SDL_FreeSurface(bs); }
+    rescanBg();
+    loadBg();
     big = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 34);
     med = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 24);
     small = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 18);
@@ -308,7 +361,7 @@ int main(void) {
         if (page == 0) {
             if (k & HidNpadButton_Plus) break;
             if (k & HidNpadButton_B) break;
-            if (k & HidNpadButton_Y) { page = 1; continue; }
+            if (k & HidNpadButton_Y) { rescanBg(); page = 1; continue; }
             if (k & HidNpadButton_AnyDown) sel = (sel + 1) % count;
             if (k & HidNpadButton_AnyUp) sel = (sel + count - 1) % count;
             if (sel < top) top = sel;
