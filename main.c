@@ -1,6 +1,7 @@
 #include <switch.h>
 #include <SDL.h>
 #include <SDL_ttf.h>
+#include <SDL_image.h>
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,11 +12,22 @@
 #define GAME "sdmc:/atmosphere/contents/01F2D6C0A9E40000"
 #define MODS GAME "/mods"
 #define CFG GAME "/mw2mp.toml"
+#define BG "sdmc:/switch/mw2loader/background.png"
+#define SETFILE "sdmc:/switch/mw2loader/settings.txt"
 #define MAX 128
 #define ROWS 9
 
 static char names[MAX][256] = {"No mod"}, active[256] = "No mod";
 static char status[128] = "Close MW2 before changing mods.";
+typedef struct { const char *name; Uint8 acc[3], row[3], panel[3], bg[3]; } Theme;
+static const Theme themes[] = {
+    {"Blue",   {90, 190, 235},  {40, 66, 100}, {26, 38, 58}, {18, 26, 40}},
+    {"Green",  {185, 225, 90},  {60, 84, 44},  {32, 45, 29}, {24, 34, 22}},
+    {"Purple", {170, 120, 235}, {70, 50, 105}, {42, 32, 62}, {28, 22, 42}},
+    {"Orange", {240, 160, 70},  {105, 68, 36}, {60, 42, 28}, {36, 28, 20}},
+};
+static int themeIdx = 0, dim = 60, anim = 1;
+static const Theme *th = &themes[0];
 static int count = 1, prog = -1;
 static char pmsg[64];
 
@@ -97,8 +109,26 @@ static void scan(void) {
     qsort(names[1], count - 1, 256, cmp);
 }
 
+static void saveSettings(void) {
+    FILE *f = fopen(SETFILE, "w");
+    if (!f) return;
+    fprintf(f, "%d %d %d\n", themeIdx, dim, anim);
+    fclose(f);
+}
+
+static void loadSettings(void) {
+    int t = 0, d = 60, a = 1;
+    FILE *f = fopen(SETFILE, "r");
+    if (f) { if (fscanf(f, "%d %d %d", &t, &d, &a) == 3) { themeIdx = t; dim = d; anim = a; } fclose(f); }
+    if (themeIdx < 0 || themeIdx > 3) themeIdx = 0;
+    if (dim < 0 || dim > 80) dim = 60;
+    anim = anim != 0;
+    th = &themes[themeIdx];
+}
+
 static SDL_Renderer *ren;
 static TTF_Font *big, *med, *small;
+static SDL_Texture *bg;
 
 static void box(int x, int y, int w, int h, Uint8 r, Uint8 g, Uint8 b) {
     SDL_Rect q = {x, y, w, h};
@@ -117,45 +147,101 @@ static void text(TTF_Font *f, const char *s, int x, int y, int maxw, SDL_Color c
     SDL_FreeSurface(sf);
 }
 
+static void boxc(int x, int y, int w, int h, const Uint8 *c) { box(x, y, w, h, c[0], c[1], c[2]); }
+
+static void drawBg(void) {
+    if (bg) {
+        SDL_RenderCopy(ren, bg, NULL, NULL);
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(ren, 10, 16, 28, dim * 255 / 100);
+        SDL_RenderFillRect(ren, NULL);
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+    } else boxc(0, 0, 1280, 720, th->bg);
+}
+
+static void drawHeader(const char *title, SDL_Color white) {
+    boxc(60, 36, 5, 46, th->acc);
+    text(big, title, 78, 34, 600, white);
+}
+
+/* Button in the bottom right corner of the main screen */
+static const SDL_Rect setBtn = {1070, 636, 150, 48};
+
 static void draw(int sel, int top) {
-    SDL_Color white = {232, 238, 248, 255}, grey = {132, 148, 168, 255}, green = {90, 190, 235, 255};
+    SDL_Color white = {232, 238, 248, 255}, grey = {132, 148, 168, 255};
+    SDL_Color green = {th->acc[0], th->acc[1], th->acc[2], 255};
     char s[64];
-    box(0, 0, 1280, 720, 18, 26, 40);
-    box(60, 36, 5, 46, 90, 190, 235);
-    text(big, "Switch NX MW2 Loader", 78, 34, 600, white);
+    drawBg();
+    drawHeader("Switch NX MW2 Loader", white);
     text(small, "By SwitchBrew", 530, 56, 300, grey);
     text(small, "Script mods", 64, 112, 300, grey);
     snprintf(s, sizeof s, "%d/%d", sel + 1, count);
     text(small, s, 710, 112, 100, grey);
     for (int i = top; i < count && i < top + ROWS; i++) {
         int y = 144 + (i - top) * 54;
-        if (i == sel) { box(60, y, 710, 48, 40, 66, 100); box(60, y, 4, 48, 90, 190, 235); }
+        if (i == sel) { boxc(60, y, 710, 48, th->row); boxc(60, y, 4, 48, th->acc); }
         text(med, names[i], 80, y + 8, 580, white);
         if (!strcmp(names[i], active)) text(small, "Active", 690, y + 13, 70, green);
     }
-    box(810, 112, 410, 2, 90, 190, 235);
-    box(810, 114, 410, 220, 26, 38, 58);
+    boxc(810, 112, 410, 2, th->acc);
+    boxc(810, 114, 410, 220, th->panel);
     text(small, "Currently active", 830, 134, 370, grey);
     text(med, active, 830, 164, 370, white);
     text(small, "Selected", 830, 230, 370, grey);
     text(med, names[sel], 830, 260, 370, green);
-    text(small, status, 64, 650, 800, grey);
-    text(small, sel ? "A  Enable     + / B  Exit" : "A  Disable     + / B  Exit", 960, 650, 300, white);
+    text(small, status, 64, 650, 520, grey);
+    text(small, sel ? "A  Enable     + / B  Exit" : "A  Disable     + / B  Exit", 620, 650, 420, white);
+    boxc(setBtn.x, setBtn.y, setBtn.w, setBtn.h, th->acc);
+    boxc(setBtn.x + 2, setBtn.y + 2, setBtn.w - 4, setBtn.h - 4, th->panel);
+    text(med, "Y  Settings", setBtn.x + 14, setBtn.y + 10, 130, white);
     if (prog >= 0) {
         char pc[16];
-        box(330, 250, 620, 200, 90, 190, 235);
-        box(332, 252, 616, 196, 26, 38, 58);
+        boxc(330, 250, 620, 200, th->acc);
+        boxc(332, 252, 616, 196, th->panel);
         text(med, pmsg, 370, 280, 540, white);
-        box(370, 350, 540, 24, 18, 26, 40);
-        box(370, 350, 540 * prog / 100, 24, 90, 190, 235);
+        boxc(370, 350, 540, 24, th->bg);
+        boxc(370, 350, 540 * prog / 100, 24, th->acc);
         snprintf(pc, sizeof pc, "%d%%", prog);
         text(med, pc, 370, 390, 200, green);
     }
     SDL_RenderPresent(ren);
 }
 
+#define SROWS 3
+
+static void drawSettings(int sel) {
+    SDL_Color white = {232, 238, 248, 255}, grey = {132, 148, 168, 255};
+    SDL_Color green = {th->acc[0], th->acc[1], th->acc[2], 255};
+    char v[32];
+    const char *label[SROWS] = {"Accent colour", "Background dimming", "Loading bar"};
+    drawBg();
+    drawHeader("Settings", white);
+    for (int i = 0; i < SROWS; i++) {
+        int y = 130 + i * 72;
+        if (i == 0) snprintf(v, sizeof v, "<  %s  >", themes[themeIdx].name);
+        else if (i == 1) snprintf(v, sizeof v, "<  %d%%  >", dim);
+        else snprintf(v, sizeof v, "<  %s  >", anim ? "On" : "Off");
+        boxc(60, y, 1160, 60, i == sel ? th->row : th->panel);
+        if (i == sel) boxc(60, y, 4, 60, th->acc);
+        text(med, label[i], 90, y + 16, 500, white);
+        text(med, v, 860, y + 16, 300, i == sel ? green : grey);
+        if (i == 0) boxc(1170, y + 18, 24, 24, th->acc);
+    }
+    text(small, bg ? "Background: /switch/mw2loader/background.png" : "No background.png found, using plain colour.", 64, 380, 900, grey);
+    text(small, "Changes save automatically.", 64, 650, 500, grey);
+    text(small, "Up/Down  Select     Left/Right  Change     B  Back", 640, 650, 580, white);
+    SDL_RenderPresent(ren);
+}
+
 static void apply(int i, int top) {
     int ok = 1;
+    if (!anim) {
+        ok = setMod(i ? names[i] : "");
+        if (ok) { readActive(); ok = !strcmp(active, names[i]); }
+        if (ok) strcpy(status, i ? "Mod loaded. Start Multiplayer." : "Mods disabled.");
+        else { readActive(); strcpy(status, "Could not set the mod. Check the SD card."); }
+        return;
+    }
     for (prog = 0; prog < 100 && ok; prog += 2) {
         snprintf(pmsg, sizeof pmsg, prog < 30 ? "Preparing %s..." : prog < 70 ? "Writing mw2mp.toml..." : "Verifying...", names[i]);
         if (prog == 30) ok = setMod(i ? names[i] : "");
@@ -180,10 +266,20 @@ static void apply(int i, int top) {
     prog = -1;
 }
 
+static void change(int row, int dir) {
+    if (row == 0) { themeIdx = (themeIdx + 4 + dir) % 4; th = &themes[themeIdx]; }
+    else if (row == 1) { dim += dir * 10; if (dim < 0) dim = 0; if (dim > 80) dim = 80; }
+    else anim = !anim;
+    saveSettings();
+}
+
 int main(void) {
     PlFontData font;
     PadState pad;
-    int sel = 0, top = 0;
+    SDL_Event ev;
+    int sel = 0, top = 0, page = 0, srow = 0;
+    mkdir("sdmc:/switch/mw2loader", 0777);
+    loadSettings();
     readActive();
     scan();
     if (R_FAILED(plInitialize(PlServiceType_User))) return 1;
@@ -192,6 +288,9 @@ int main(void) {
     TTF_Init();
     SDL_Window *win = SDL_CreateWindow("", 0, 0, 1280, 720, 0);
     ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+    SDL_Surface *bs = IMG_Load(BG);
+    if (bs) { bg = SDL_CreateTextureFromSurface(ren, bs); SDL_FreeSurface(bs); }
     big = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 34);
     med = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 24);
     small = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 18);
@@ -200,14 +299,34 @@ int main(void) {
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 k = padGetButtonsDown(&pad);
-        if (k & (HidNpadButton_Plus | HidNpadButton_B)) break;
-        if (k & HidNpadButton_AnyDown) sel = (sel + 1) % count;
-        if (k & HidNpadButton_AnyUp) sel = (sel + count - 1) % count;
-        if (k & HidNpadButton_A) { if (sel < top) top = sel; if (sel >= top + ROWS) top = sel - ROWS + 1; apply(sel, top); }
-        if (sel < top) top = sel;
-        if (sel >= top + ROWS) top = sel - ROWS + 1;
-        draw(sel, top);
+        while (SDL_PollEvent(&ev)) {
+            if (ev.type == SDL_FINGERDOWN && page == 0) {
+                int x = (int)(ev.tfinger.x * 1280), y = (int)(ev.tfinger.y * 720);
+                if (x >= setBtn.x && x < setBtn.x + setBtn.w && y >= setBtn.y && y < setBtn.y + setBtn.h) k |= HidNpadButton_Y;
+            }
+        }
+        if (page == 0) {
+            if (k & HidNpadButton_Plus) break;
+            if (k & HidNpadButton_B) break;
+            if (k & HidNpadButton_Y) { page = 1; continue; }
+            if (k & HidNpadButton_AnyDown) sel = (sel + 1) % count;
+            if (k & HidNpadButton_AnyUp) sel = (sel + count - 1) % count;
+            if (sel < top) top = sel;
+            if (sel >= top + ROWS) top = sel - ROWS + 1;
+            if (k & HidNpadButton_A) apply(sel, top);
+            draw(sel, top);
+        } else {
+            if (k & (HidNpadButton_B | HidNpadButton_Y)) { page = 0; continue; }
+            if (k & HidNpadButton_Plus) break;
+            if (k & HidNpadButton_AnyDown) srow = (srow + 1) % SROWS;
+            if (k & HidNpadButton_AnyUp) srow = (srow + SROWS - 1) % SROWS;
+            if (k & HidNpadButton_AnyLeft) change(srow, -1);
+            if (k & (HidNpadButton_AnyRight | HidNpadButton_A)) change(srow, 1);
+            drawSettings(srow);
+        }
     }
+    if (bg) SDL_DestroyTexture(bg);
+    IMG_Quit();
     TTF_Quit();
     SDL_Quit();
     plExit();
