@@ -139,7 +139,7 @@ static void loadSettings(void) {
 }
 
 static SDL_Renderer *ren;
-static TTF_Font *big, *med, *small;
+static TTF_Font *huge, *big, *med, *small;
 static SDL_Texture *bg;
 
 static void rescanBg(void) {
@@ -212,6 +212,12 @@ static void drawHeader(const char *title, SDL_Color white) {
 /* Button in the bottom right corner of the main screen */
 static const SDL_Rect setBtn = {1070, 636, 150, 48};
 
+static void drawSetBtn(SDL_Color white) {
+    boxc(setBtn.x, setBtn.y, setBtn.w, setBtn.h, th->acc);
+    boxc(setBtn.x + 2, setBtn.y + 2, setBtn.w - 4, setBtn.h - 4, th->panel);
+    text(med, "Y  Settings", setBtn.x + 14, setBtn.y + 10, 130, white);
+}
+
 static void draw(int sel, int top) {
     SDL_Color white = {232, 238, 248, 255}, grey = {132, 148, 168, 255};
     SDL_Color green = {th->acc[0], th->acc[1], th->acc[2], 255};
@@ -235,10 +241,8 @@ static void draw(int sel, int top) {
     text(small, "Selected", 830, 230, 370, grey);
     text(med, names[sel], 830, 260, 370, green);
     text(small, status, 64, 650, 520, grey);
-    text(small, sel ? "A  Enable     + / B  Exit" : "A  Disable     + / B  Exit", 620, 650, 420, white);
-    boxc(setBtn.x, setBtn.y, setBtn.w, setBtn.h, th->acc);
-    boxc(setBtn.x + 2, setBtn.y + 2, setBtn.w - 4, setBtn.h - 4, th->panel);
-    text(med, "Y  Settings", setBtn.x + 14, setBtn.y + 10, 130, white);
+    text(small, sel ? "A  Enable     B  Back     +  Exit" : "A  Disable     B  Back     +  Exit", 620, 650, 440, white);
+    drawSetBtn(white);
     if (prog >= 0) {
         char pc[16];
         boxc(330, 250, 620, 200, th->acc);
@@ -249,6 +253,35 @@ static void draw(int sel, int top) {
         snprintf(pc, sizeof pc, "%d%%", prog);
         text(med, pc, 370, 390, 200, green);
     }
+    SDL_RenderPresent(ren);
+}
+
+typedef struct { const char *name, *sub, *tag; } Game;
+static const Game games[] = {
+    {"Modern Warfare 2", "Script mods", "MW2"},
+};
+#define NGAMES ((int)(sizeof games / sizeof games[0]))
+
+static SDL_Rect tileRect(int i) { SDL_Rect r = {60 + i * 350, 150, 320, 400}; return r; }
+
+static void drawHome(int sel) {
+    SDL_Color white = {232, 238, 248, 255}, grey = {132, 148, 168, 255};
+    SDL_Color green = {th->acc[0], th->acc[1], th->acc[2], 255};
+    drawBg();
+    drawHeader("Switch NX Mod Loader", white);
+    text(small, "By SwitchBrew", 530, 56, 300, grey);
+    text(small, "Select a game", 64, 112, 300, grey);
+    for (int i = 0; i < NGAMES; i++) {
+        SDL_Rect r = tileRect(i);
+        int on = i == sel;
+        boxc(r.x, r.y, r.w, r.h, on ? th->acc : th->row);
+        boxc(r.x + 3, r.y + 3, r.w - 6, r.h - 6, on ? th->row : th->panel);
+        text(huge, games[i].tag, r.x + 30, r.y + 110, r.w - 40, on ? green : white);
+        text(med, games[i].name, r.x + 24, r.y + 300, r.w - 40, white);
+        text(small, games[i].sub, r.x + 24, r.y + 340, r.w - 40, grey);
+    }
+    text(small, "A  Open     +  Exit", 620, 650, 440, white);
+    drawSetBtn(white);
     SDL_RenderPresent(ren);
 }
 
@@ -330,7 +363,7 @@ int main(void) {
     PlFontData font;
     PadState pad;
     SDL_Event ev;
-    int sel = 0, top = 0, page = 0, srow = 0;
+    int sel = 0, top = 0, page = 0, back = 0, srow = 0, gsel = 0;
     mkdir(ROOT, 0777);
     loadSettings();
     readActive();
@@ -344,6 +377,7 @@ int main(void) {
     IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
     rescanBg();
     loadBg();
+    huge = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 84);
     big = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 34);
     med = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 24);
     small = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 18);
@@ -353,15 +387,27 @@ int main(void) {
         padUpdate(&pad);
         u64 k = padGetButtonsDown(&pad);
         while (SDL_PollEvent(&ev)) {
-            if (ev.type == SDL_FINGERDOWN && page == 0) {
-                int x = (int)(ev.tfinger.x * 1280), y = (int)(ev.tfinger.y * 720);
-                if (x >= setBtn.x && x < setBtn.x + setBtn.w && y >= setBtn.y && y < setBtn.y + setBtn.h) k |= HidNpadButton_Y;
+            if (ev.type != SDL_FINGERDOWN) continue;
+            int x = (int)(ev.tfinger.x * 1280), y = (int)(ev.tfinger.y * 720);
+            if (page != 1 && x >= setBtn.x && x < setBtn.x + setBtn.w && y >= setBtn.y && y < setBtn.y + setBtn.h) k |= HidNpadButton_Y;
+            else if (page == 0) {
+                for (int i = 0; i < NGAMES; i++) {
+                    SDL_Rect r = tileRect(i);
+                    if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) { gsel = i; k |= HidNpadButton_A; }
+                }
             }
         }
+        if (k & HidNpadButton_Plus) break;
         if (page == 0) {
-            if (k & HidNpadButton_Plus) break;
             if (k & HidNpadButton_B) break;
-            if (k & HidNpadButton_Y) { rescanBg(); page = 1; continue; }
+            if (k & HidNpadButton_Y) { rescanBg(); back = 0; page = 1; continue; }
+            if (k & HidNpadButton_AnyRight) gsel = (gsel + 1) % NGAMES;
+            if (k & HidNpadButton_AnyLeft) gsel = (gsel + NGAMES - 1) % NGAMES;
+            if (k & HidNpadButton_A) { page = 2; continue; }
+            drawHome(gsel);
+        } else if (page == 2) {
+            if (k & HidNpadButton_B) { page = 0; continue; }
+            if (k & HidNpadButton_Y) { rescanBg(); back = 2; page = 1; continue; }
             if (k & HidNpadButton_AnyDown) sel = (sel + 1) % count;
             if (k & HidNpadButton_AnyUp) sel = (sel + count - 1) % count;
             if (sel < top) top = sel;
@@ -369,8 +415,7 @@ int main(void) {
             if (k & HidNpadButton_A) apply(sel, top);
             draw(sel, top);
         } else {
-            if (k & (HidNpadButton_B | HidNpadButton_Y)) { page = 0; continue; }
-            if (k & HidNpadButton_Plus) break;
+            if (k & (HidNpadButton_B | HidNpadButton_Y)) { page = back; continue; }
             if (k & HidNpadButton_AnyDown) srow = (srow + 1) % SROWS;
             if (k & HidNpadButton_AnyUp) srow = (srow + SROWS - 1) % SROWS;
             if (k & HidNpadButton_AnyLeft) change(srow, -1);
