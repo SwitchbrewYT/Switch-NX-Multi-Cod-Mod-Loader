@@ -262,7 +262,7 @@ static const Game games[] = {
 };
 #define NGAMES ((int)(sizeof games / sizeof games[0]))
 
-static SDL_Rect tileRect(int i) { SDL_Rect r = {60 + i * 350, 150, 320, 400}; return r; }
+static SDL_Rect tileRect(int i) { SDL_Rect r = {60 + i * 286, 150, 256, 256}; return r; }
 
 static void drawHome(int sel) {
     SDL_Color white = {232, 238, 248, 255}, grey = {132, 148, 168, 255};
@@ -276,9 +276,9 @@ static void drawHome(int sel) {
         int on = i == sel;
         boxc(r.x, r.y, r.w, r.h, on ? th->acc : th->row);
         boxc(r.x + 3, r.y + 3, r.w - 6, r.h - 6, on ? th->row : th->panel);
-        text(huge, games[i].tag, r.x + 30, r.y + 110, r.w - 40, on ? green : white);
-        text(med, games[i].name, r.x + 24, r.y + 300, r.w - 40, white);
-        text(small, games[i].sub, r.x + 24, r.y + 340, r.w - 40, grey);
+        text(huge, games[i].tag, r.x + 24, r.y + 48, r.w - 40, on ? green : white);
+        text(med, games[i].name, r.x + 24, r.y + 176, r.w - 40, white);
+        text(small, games[i].sub, r.x + 24, r.y + 212, r.w - 40, grey);
     }
     text(small, "A  Open     +  Exit", 620, 650, 440, white);
     drawSetBtn(white);
