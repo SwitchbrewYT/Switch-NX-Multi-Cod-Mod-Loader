@@ -242,7 +242,6 @@ static void draw(int sel, int top) {
     text(med, names[sel], 830, 260, 370, green);
     text(small, status, 64, 650, 520, grey);
     text(small, sel ? "A  Enable     B  Back     +  Exit" : "A  Disable     B  Back     +  Exit", 620, 650, 440, white);
-    drawSetBtn(white);
     if (prog >= 0) {
         char pc[16];
         boxc(330, 250, 620, 200, th->acc);
@@ -401,7 +400,7 @@ int main(void) {
         while (SDL_PollEvent(&ev)) {
             if (ev.type != SDL_FINGERDOWN) continue;
             int x = (int)(ev.tfinger.x * 1280), y = (int)(ev.tfinger.y * 720);
-            if (page != 1 && x >= setBtn.x && x < setBtn.x + setBtn.w && y >= setBtn.y && y < setBtn.y + setBtn.h) k |= HidNpadButton_Y;
+            if (page == 0 && x >= setBtn.x && x < setBtn.x + setBtn.w && y >= setBtn.y && y < setBtn.y + setBtn.h) k |= HidNpadButton_Y;
             else if (page == 0) {
                 for (int i = 0; i < NGAMES; i++) {
                     SDL_Rect r = tileRect(i);
@@ -422,7 +421,6 @@ int main(void) {
             drawHome(gsel);
         } else if (page == 2) {
             if (k & HidNpadButton_B) { page = 0; continue; }
-            if (k & HidNpadButton_Y) { rescanBg(); back = 2; page = 1; continue; }
             if (k & HidNpadButton_AnyDown) sel = (sel + 1) % count;
             if (k & HidNpadButton_AnyUp) sel = (sel + count - 1) % count;
             if (sel < top) top = sel;
