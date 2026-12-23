@@ -256,11 +256,12 @@ static void draw(int sel, int top) {
     SDL_RenderPresent(ren);
 }
 
-typedef struct { const char *name, *sub, *tag; } Game;
+typedef struct { const char *name, *sub, *tag, *icon; } Game;
 static const Game games[] = {
-    {"Modern Warfare 2", "Script mods", "MW2"},
+    {"Modern Warfare 2", "Script mods", "MW2", ROOT "/icons/mw2.png"},
 };
 #define NGAMES ((int)(sizeof games / sizeof games[0]))
+static SDL_Texture *icons[NGAMES];
 
 static SDL_Rect tileRect(int i) { SDL_Rect r = {60 + i * 158, 150, 128, 128}; return r; }
 
@@ -276,7 +277,10 @@ static void drawHome(int sel) {
         int on = i == sel;
         boxc(r.x, r.y, r.w, r.h, on ? th->acc : th->row);
         boxc(r.x + 3, r.y + 3, r.w - 6, r.h - 6, on ? th->row : th->panel);
-        text(big, games[i].tag, r.x + 24, r.y + 44, r.w - 40, on ? green : white);
+        if (icons[i]) {
+            SDL_Rect in = {r.x + 3, r.y + 3, r.w - 6, r.h - 6};
+            SDL_RenderCopy(ren, icons[i], NULL, &in);
+        } else text(big, games[i].tag, r.x + 24, r.y + 44, r.w - 40, on ? green : white);
         text(small, games[i].name, r.x, r.y + r.h + 10, 150, white);
         text(small, games[i].sub, r.x, r.y + r.h + 34, 150, grey);
     }
@@ -375,6 +379,11 @@ int main(void) {
     SDL_Window *win = SDL_CreateWindow("", 0, 0, 1280, 720, 0);
     ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+    mkdir(ROOT "/icons", 0777);
+    for (int i = 0; i < NGAMES; i++) {
+        SDL_Surface *is = IMG_Load(games[i].icon);
+        if (is) { icons[i] = SDL_CreateTextureFromSurface(ren, is); SDL_FreeSurface(is); }
+    }
     rescanBg();
     loadBg();
     huge = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 84);
@@ -423,6 +432,7 @@ int main(void) {
             drawSettings(srow);
         }
     }
+    for (int i = 0; i < NGAMES; i++) if (icons[i]) SDL_DestroyTexture(icons[i]);
     if (bg) SDL_DestroyTexture(bg);
     IMG_Quit();
     TTF_Quit();
