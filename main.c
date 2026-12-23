@@ -256,9 +256,11 @@ static void draw(int sel, int top) {
     SDL_RenderPresent(ren);
 }
 
-typedef struct { const char *name, *sub, *tag, *icon; } Game;
+typedef struct { const char *name, *sub, *tag, *icon; int ready; } Game;
+static char homeMsg[96];
 static const Game games[] = {
-    {"Modern Warfare 2", "Script mods", "MW2", ROOT "/icons/mw2.png"},
+    {"Modern Warfare 2", "Script mods", "MW2", ROOT "/icons/mw2.png", 1},
+    {"Black Ops 2", "Not set up yet", "BO2", ROOT "/icons/bo2.png", 0},
 };
 #define NGAMES ((int)(sizeof games / sizeof games[0]))
 static SDL_Texture *icons[NGAMES];
@@ -284,6 +286,7 @@ static void drawHome(int sel) {
         text(small, games[i].name, r.x, r.y + r.h + 10, 150, white);
         text(small, games[i].sub, r.x, r.y + r.h + 34, 150, grey);
     }
+    text(small, homeMsg, 64, 650, 540, grey);
     text(small, "A  Open     +  Exit", 620, 650, 440, white);
     drawSetBtn(white);
     SDL_RenderPresent(ren);
@@ -410,9 +413,12 @@ int main(void) {
         if (page == 0) {
             if (k & HidNpadButton_B) break;
             if (k & HidNpadButton_Y) { rescanBg(); back = 0; page = 1; continue; }
-            if (k & HidNpadButton_AnyRight) gsel = (gsel + 1) % NGAMES;
-            if (k & HidNpadButton_AnyLeft) gsel = (gsel + NGAMES - 1) % NGAMES;
-            if (k & HidNpadButton_A) { page = 2; continue; }
+            if (k & HidNpadButton_AnyRight) { gsel = (gsel + 1) % NGAMES; homeMsg[0] = 0; }
+            if (k & HidNpadButton_AnyLeft) { gsel = (gsel + NGAMES - 1) % NGAMES; homeMsg[0] = 0; }
+            if (k & HidNpadButton_A) {
+                if (games[gsel].ready) { page = 2; continue; }
+                snprintf(homeMsg, sizeof homeMsg, "%s has no mod support set up yet.", games[gsel].name);
+            }
             drawHome(gsel);
         } else if (page == 2) {
             if (k & HidNpadButton_B) { page = 0; continue; }
