@@ -212,10 +212,23 @@ static void drawHeader(const char *title, SDL_Color white) {
 /* Button in the bottom right corner of the main screen */
 static const SDL_Rect setBtn = {1070, 636, 150, 48};
 
-static void drawSetBtn(SDL_Color white) {
-    boxc(setBtn.x, setBtn.y, setBtn.w, setBtn.h, th->acc);
-    boxc(setBtn.x + 2, setBtn.y + 2, setBtn.w - 4, setBtn.h - 4, th->panel);
-    text(med, "Y  Settings", setBtn.x + 14, setBtn.y + 10, 130, white);
+static const SDL_Rect pwrBtn = {60, 636, 190, 48}, rstBtn = {270, 636, 190, 48};
+static char homeMsg[96];
+static int hrow = 0, hbtn = 0; /* home focus: row 0 tiles, row 1 buttons (0 power, 1 restart, 2 settings) */
+static int confirmDlg = 0; /* 0 none, 1 power off, 2 restart */
+
+static void drawBtn(const SDL_Rect *b, const char *label, SDL_Color white, int focus) {
+    boxc(b->x, b->y, b->w, b->h, th->acc);
+    boxc(b->x + 2, b->y + 2, b->w - 4, b->h - 4, focus ? th->row : th->panel);
+    text(med, label, b->x + 14, b->y + 10, b->w - 20, white);
+}
+
+static void doPower(void) {
+    int reboot = confirmDlg == 2;
+    Result rc = spsmInitialize();
+    if (!R_FAILED(rc)) rc = spsmShutdown(reboot);
+    confirmDlg = 0;
+    snprintf(homeMsg, sizeof homeMsg, "Could not %s from here.", reboot ? "restart" : "power off");
 }
 
 static void draw(int sel, int top) {
@@ -255,14 +268,16 @@ static void draw(int sel, int top) {
     SDL_RenderPresent(ren);
 }
 
-typedef struct { const char *name, *sub, *tag, *icon; int ready; } Game;
-static char homeMsg[96];
+typedef struct { const char *name, *tag1, *tag2, *icon; } Mode;
+typedef struct { const char *name, *sub, *tag, *icon; int ready, nmodes; Mode modes[2]; } Game;
 static const Game games[] = {
     {"Modern Warfare 2", "Script mods", "MW2", ROOT "/icons/mw2.png", 1},
-    {"Black Ops 2", "Not set up yet", "BO2", ROOT "/icons/bo2.png", 0},
+    {"Black Ops 2", "Multiplayer, Zombies", "BO2", ROOT "/icons/bo2.png", 0, 2,
+        {{"Multiplayer", "BO2", "MP", ROOT "/icons/bo2_mp.png"},
+         {"Zombies", "BO2", "ZM", ROOT "/icons/bo2_zm.png"}}},
 };
 #define NGAMES ((int)(sizeof games / sizeof games[0]))
-static SDL_Texture *icons[NGAMES];
+static SDL_Texture *icons[NGAMES], *modeIcons[NGAMES][2];
 
 static SDL_Rect tileRect(int i) { SDL_Rect r = {60 + i * 158, 150, 128, 128}; return r; }
 
@@ -275,7 +290,7 @@ static void drawHome(int sel) {
     text(small, "Select a game", 64, 112, 300, grey);
     for (int i = 0; i < NGAMES; i++) {
         SDL_Rect r = tileRect(i);
-        int on = i == sel;
+        int on = i == sel && hrow == 0;
         boxc(r.x, r.y, r.w, r.h, on ? th->acc : th->row);
         boxc(r.x + 3, r.y + 3, r.w - 6, r.h - 6, on ? th->row : th->panel);
         if (icons[i]) {
@@ -285,9 +300,43 @@ static void drawHome(int sel) {
         text(small, games[i].name, r.x, r.y + r.h + 10, 150, white);
         text(small, games[i].sub, r.x, r.y + r.h + 34, 150, grey);
     }
-    text(small, homeMsg, 64, 650, 540, grey);
-    text(small, "A  Open     +  Exit", 620, 650, 440, white);
-    drawSetBtn(white);
+    text(small, homeMsg, 64, 590, 900, grey);
+    text(small, "A  Select     +  Exit", 620, 650, 440, white);
+    drawBtn(&pwrBtn, "Power Off", white, hrow == 1 && hbtn == 0);
+    drawBtn(&rstBtn, "Restart", white, hrow == 1 && hbtn == 1);
+    drawBtn(&setBtn, "Y  Settings", white, hrow == 1 && hbtn == 2);
+    if (confirmDlg) {
+        boxc(330, 250, 620, 200, th->acc);
+        boxc(332, 252, 616, 196, th->panel);
+        text(med, confirmDlg == 1 ? "Power off the console?" : "Restart the console?", 370, 290, 540, white);
+        text(small, "Unsaved game progress will be lost.", 370, 340, 540, grey);
+        text(med, "A  Yes          B  Cancel", 370, 390, 540, green);
+    }
+    SDL_RenderPresent(ren);
+}
+
+static void drawModes(int gi, int msel) {
+    SDL_Color white = {232, 238, 248, 255}, grey = {132, 148, 168, 255};
+    SDL_Color green = {th->acc[0], th->acc[1], th->acc[2], 255};
+    drawBg();
+    drawHeader(games[gi].name, white);
+    text(small, "Select a mode", 64, 112, 300, grey);
+    for (int i = 0; i < games[gi].nmodes; i++) {
+        SDL_Rect r = tileRect(i);
+        int on = i == msel;
+        boxc(r.x, r.y, r.w, r.h, on ? th->acc : th->row);
+        boxc(r.x + 3, r.y + 3, r.w - 6, r.h - 6, on ? th->row : th->panel);
+        if (modeIcons[gi][i]) {
+            SDL_Rect in = {r.x + 3, r.y + 3, r.w - 6, r.h - 6};
+            SDL_RenderCopy(ren, modeIcons[gi][i], NULL, &in);
+        } else {
+            text(big, games[gi].modes[i].tag1, r.x + 24, r.y + 18, r.w - 40, on ? green : white);
+            text(big, games[gi].modes[i].tag2, r.x + 24, r.y + 62, r.w - 40, on ? green : white);
+        }
+        text(small, games[gi].modes[i].name, r.x, r.y + r.h + 10, 150, white);
+    }
+    text(small, homeMsg, 64, 590, 900, grey);
+    text(small, "A  Select     B  Back     +  Exit", 620, 650, 440, white);
     SDL_RenderPresent(ren);
 }
 
@@ -369,7 +418,7 @@ int main(void) {
     PlFontData font;
     PadState pad;
     SDL_Event ev;
-    int sel = 0, top = 0, page = 0, back = 0, srow = 0, gsel = 0;
+    int sel = 0, top = 0, page = 0, back = 0, srow = 0, gsel = 0, msel = 0;
     mkdir(ROOT, 0777);
     loadSettings();
     readActive();
@@ -385,6 +434,10 @@ int main(void) {
     for (int i = 0; i < NGAMES; i++) {
         SDL_Surface *is = IMG_Load(games[i].icon);
         if (is) { icons[i] = SDL_CreateTextureFromSurface(ren, is); SDL_FreeSurface(is); }
+        for (int m = 0; m < games[i].nmodes; m++) {
+            SDL_Surface *ms = IMG_Load(games[i].modes[m].icon);
+            if (ms) { modeIcons[i][m] = SDL_CreateTextureFromSurface(ren, ms); SDL_FreeSurface(ms); }
+        }
     }
     rescanBg();
     loadBg();
@@ -398,27 +451,62 @@ int main(void) {
         padUpdate(&pad);
         u64 k = padGetButtonsDown(&pad);
         while (SDL_PollEvent(&ev)) {
-            if (ev.type != SDL_FINGERDOWN) continue;
+            if (ev.type != SDL_FINGERDOWN || confirmDlg) continue;
             int x = (int)(ev.tfinger.x * 1280), y = (int)(ev.tfinger.y * 720);
-            if (page == 0 && x >= setBtn.x && x < setBtn.x + setBtn.w && y >= setBtn.y && y < setBtn.y + setBtn.h) k |= HidNpadButton_Y;
+            if (page == 0 && x >= setBtn.x && x < setBtn.x + setBtn.w && y >= setBtn.y && y < setBtn.y + setBtn.h) { hrow = 1; hbtn = 2; k |= HidNpadButton_A; }
+            else if (page == 0 && x >= pwrBtn.x && x < pwrBtn.x + pwrBtn.w && y >= pwrBtn.y && y < pwrBtn.y + pwrBtn.h) { hrow = 1; hbtn = 0; k |= HidNpadButton_A; }
+            else if (page == 0 && x >= rstBtn.x && x < rstBtn.x + rstBtn.w && y >= rstBtn.y && y < rstBtn.y + rstBtn.h) { hrow = 1; hbtn = 1; k |= HidNpadButton_A; }
+            else if (page == 3) {
+                for (int i = 0; i < games[gsel].nmodes; i++) {
+                    SDL_Rect r = tileRect(i);
+                    if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) { msel = i; k |= HidNpadButton_A; }
+                }
+            }
             else if (page == 0) {
                 for (int i = 0; i < NGAMES; i++) {
                     SDL_Rect r = tileRect(i);
-                    if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) { gsel = i; k |= HidNpadButton_A; }
+                    if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) { gsel = i; hrow = 0; k |= HidNpadButton_A; }
                 }
             }
         }
         if (k & HidNpadButton_Plus) break;
         if (page == 0) {
+            if (confirmDlg) {
+                if (k & HidNpadButton_A) doPower();
+                else if (k & HidNpadButton_B) confirmDlg = 0;
+                drawHome(gsel);
+                continue;
+            }
             if (k & HidNpadButton_B) break;
             if (k & HidNpadButton_Y) { rescanBg(); back = 0; page = 1; continue; }
-            if (k & HidNpadButton_AnyRight) { gsel = (gsel + 1) % NGAMES; homeMsg[0] = 0; }
-            if (k & HidNpadButton_AnyLeft) { gsel = (gsel + NGAMES - 1) % NGAMES; homeMsg[0] = 0; }
-            if (k & HidNpadButton_A) {
-                if (games[gsel].ready) { page = 2; continue; }
-                snprintf(homeMsg, sizeof homeMsg, "%s has no mod support set up yet.", games[gsel].name);
+            if (k & HidNpadButton_AnyDown) hrow = 1;
+            if (k & HidNpadButton_AnyUp) hrow = 0;
+            if (hrow == 0) {
+                if (k & HidNpadButton_AnyRight) { gsel = (gsel + 1) % NGAMES; homeMsg[0] = 0; }
+                if (k & HidNpadButton_AnyLeft) { gsel = (gsel + NGAMES - 1) % NGAMES; homeMsg[0] = 0; }
+                if (k & HidNpadButton_A) {
+                    if (games[gsel].nmodes) { msel = 0; homeMsg[0] = 0; page = 3; continue; }
+                    if (games[gsel].ready) { page = 2; continue; }
+                    snprintf(homeMsg, sizeof homeMsg, "%s has no mod support set up yet.", games[gsel].name);
+                }
+            } else {
+                if ((k & HidNpadButton_AnyRight) && hbtn < 2) hbtn++;
+                if ((k & HidNpadButton_AnyLeft) && hbtn > 0) hbtn--;
+                if (k & HidNpadButton_A) {
+                    homeMsg[0] = 0;
+                    if (hbtn == 2) { rescanBg(); back = 0; page = 1; continue; }
+                    confirmDlg = hbtn + 1;
+                }
             }
             drawHome(gsel);
+        } else if (page == 3) {
+            int n = games[gsel].nmodes;
+            if (k & HidNpadButton_B) { homeMsg[0] = 0; page = 0; continue; }
+            if (k & HidNpadButton_AnyRight) { msel = (msel + 1) % n; homeMsg[0] = 0; }
+            if (k & HidNpadButton_AnyLeft) { msel = (msel + n - 1) % n; homeMsg[0] = 0; }
+            if (k & HidNpadButton_A)
+                snprintf(homeMsg, sizeof homeMsg, "%s %s has no mod support set up yet.", games[gsel].name, games[gsel].modes[msel].name);
+            drawModes(gsel, msel);
         } else if (page == 2) {
             if (k & HidNpadButton_B) { page = 0; continue; }
             if (k & HidNpadButton_AnyDown) sel = (sel + 1) % count;
@@ -436,7 +524,10 @@ int main(void) {
             drawSettings(srow);
         }
     }
-    for (int i = 0; i < NGAMES; i++) if (icons[i]) SDL_DestroyTexture(icons[i]);
+    for (int i = 0; i < NGAMES; i++) {
+        if (icons[i]) SDL_DestroyTexture(icons[i]);
+        for (int m = 0; m < 2; m++) if (modeIcons[i][m]) SDL_DestroyTexture(modeIcons[i][m]);
+    }
     if (bg) SDL_DestroyTexture(bg);
     IMG_Quit();
     TTF_Quit();
