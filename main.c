@@ -220,7 +220,11 @@ static int confirmDlg = 0; /* 0 none, 1 power off, 2 restart */
 static void drawBtn(const SDL_Rect *b, const char *label, SDL_Color white, int focus) {
     boxc(b->x, b->y, b->w, b->h, th->acc);
     boxc(b->x + 2, b->y + 2, b->w - 4, b->h - 4, focus ? th->row : th->panel);
-    text(med, label, b->x + 14, b->y + 10, b->w - 20, white);
+    int tw = 0, th2 = 0;
+    TTF_SizeUTF8(med, label, &tw, &th2);
+    int tx = b->x + (b->w - tw) / 2, ty = b->y + (b->h - th2) / 2;
+    if (tx < b->x + 6) tx = b->x + 6;
+    text(med, label, tx, ty, b->w - 12, white);
 }
 
 static void doPower(void) {
