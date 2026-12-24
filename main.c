@@ -618,6 +618,65 @@ static void change(int row, int dir) {
     saveSettings();
 }
 
+#define SPLASH_MS 2500
+static SDL_Texture *splashTex;
+
+static void drawSplash(int pct) {
+    SDL_Color white = {232, 238, 248, 255}, grey = {132, 148, 168, 255};
+    char s[32];
+    boxc(0, 0, 1280, 720, th->bg);
+    if (splashTex) SDL_RenderCopy(ren, splashTex, NULL, NULL);
+    else {
+        boxc(560, 250, 5, 70, th->acc);
+        text(huge, "Switch NX", 580, 220, 640, white);
+        text(big, "Mod Loader", 584, 316, 640, white);
+    }
+    /* loading bar along the bottom */
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(ren, 10, 16, 28, 170);
+    SDL_Rect strip = {0, 610, 1280, 110};
+    SDL_RenderFillRect(ren, &strip);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+    snprintf(s, sizeof s, "Loading...  %d%%", pct);
+    text(small, s, 240, 628, 600, grey);
+    boxc(240, 660, 800, 20, th->acc);
+    boxc(242, 662, 796, 16, th->bg);
+    boxc(242, 662, 796 * pct / 100, 16, th->acc);
+    SDL_RenderPresent(ren);
+}
+
+static void splashSurface(void) {
+    SDL_Surface *sf = IMG_Load(ROOT "/splash.png");
+    if (!sf) sf = IMG_Load(ROOT "/splash.jpg");
+    if (sf) { splashTex = SDL_CreateTextureFromSurface(ren, sf); SDL_FreeSurface(sf); }
+}
+
+/* Does the real start-up loading one step per frame, and holds the screen for at least SPLASH_MS */
+static void runSplash(void) {
+    int done = 0, total = NGAMES + 2;
+    unsigned t0 = SDL_GetTicks();
+    splashSurface();
+    for (;;) {
+        if (done < NGAMES) {
+            SDL_Surface *is = IMG_Load(games[done].icon);
+            if (is) { icons[done] = SDL_CreateTextureFromSurface(ren, is); SDL_FreeSurface(is); }
+            for (int m = 0; m < games[done].nmodes; m++) {
+                SDL_Surface *ms = IMG_Load(games[done].modes[m].icon);
+                if (ms) { modeIcons[done][m] = SDL_CreateTextureFromSurface(ren, ms); SDL_FreeSurface(ms); }
+            }
+            done++;
+        } else if (done == NGAMES) { rescanBg(); done++; }
+        else if (done == NGAMES + 1) { loadBg(); done++; }
+        unsigned el = SDL_GetTicks() - t0;
+        int tp = el >= SPLASH_MS ? 100 : (int)(el * 100 / SPLASH_MS);
+        int wp = done * 100 / total;
+        int pct = tp < wp ? tp : wp;
+        drawSplash(pct);
+        if (pct >= 100 || !appletMainLoop()) break;
+    }
+    if (splashTex) { SDL_DestroyTexture(splashTex); splashTex = NULL; }
+}
+
 int main(void) {
     PlFontData font;
     PadState pad;
@@ -633,20 +692,11 @@ int main(void) {
     ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
     mkdir(ROOT "/icons", 0777);
-    for (int i = 0; i < NGAMES; i++) {
-        SDL_Surface *is = IMG_Load(games[i].icon);
-        if (is) { icons[i] = SDL_CreateTextureFromSurface(ren, is); SDL_FreeSurface(is); }
-        for (int m = 0; m < games[i].nmodes; m++) {
-            SDL_Surface *ms = IMG_Load(games[i].modes[m].icon);
-            if (ms) { modeIcons[i][m] = SDL_CreateTextureFromSurface(ren, ms); SDL_FreeSurface(ms); }
-        }
-    }
-    rescanBg();
-    loadBg();
     huge = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 84);
     big = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 34);
     med = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 24);
     small = TTF_OpenFontRW(SDL_RWFromMem(font.address, font.size), 1, 18);
+    runSplash();
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&pad);
     while (appletMainLoop()) {
