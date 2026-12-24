@@ -445,6 +445,7 @@ static const Game games[] = {
     {"Black Ops 2", "Multiplayer, Zombies", "BO2", ROOT "/icons/bo2.png", 0, 2,
         {{"Multiplayer", "BO2", "MP", ROOT "/icons/bo2_mp.png", "mp"},
          {"Zombies", "BO2", "ZM", ROOT "/icons/bo2_zm.png", "zm"}}},
+    {"Call of Duty 4", "Not set up yet", "COD4", ROOT "/icons/cod4.png", 0, 0},
 };
 #define NGAMES ((int)(sizeof games / sizeof games[0]))
 static SDL_Texture *icons[NGAMES], *modeIcons[NGAMES][2];
