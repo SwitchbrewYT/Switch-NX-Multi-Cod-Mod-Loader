@@ -57,7 +57,7 @@ static int isKey(const char *l) {
     return l[9] == ' ' || l[9] == '\t' || l[9] == '=';
 }
 
-static void readActive(void) {
+static void readActiveMw2(void) {
     long n;
     char *b = slurp(CFG, &n), *l, *q;
     strcpy(active, "No mod");
@@ -74,7 +74,7 @@ static void readActive(void) {
 }
 
 /* Rewrites mw2mp_mod, keeping every other line. The key goes first so it stays out of any [table]. */
-static int setMod(const char *name) {
+static int setModMw2(const char *name) {
     long n;
     char *b = slurp(CFG, &n), *l, *nx;
     FILE *f;
@@ -97,19 +97,184 @@ static int setMod(const char *name) {
 
 static int cmp(const void *a, const void *b) { return strcasecmp(a, b); }
 
-static void scan(void) {
-    DIR *d = opendir(MODS);
+#define T6SCRIPTS "sdmc:/switch/t6game/scripts"
+#define LIBROOT ROOT "/bo2"
+#define ISNONE(i) ((i) == 0)
+static int kind = 1;            /* 1 = MW2 (mw2mp.toml), 3 = BO2 (.gsc files copied into scripts/<mode>) */
+static int emptyList = 0;
+static char curTitle[96] = "Modern Warfare 2";
+static char libDir[300], tgtDir[300], ef[64][256];
+static int isDir[MAX], actv[MAX], enabledCount = 0;
+
+static void scanDir(const char *dir, int start) {
+    DIR *d = opendir(dir);
     struct dirent *e;
     struct stat s;
     char p[600];
-    if (!d) { strcpy(status, "No mods folder found. Check the game folder."); return; }
+    if (!d) { strcpy(status, "Mods folder not found. Check the game folder."); return; }
     while (count < MAX && (e = readdir(d))) {
         if (e->d_name[0] == '.' || strpbrk(e->d_name, "\"\\")) continue;
-        snprintf(p, sizeof p, MODS "/%s", e->d_name);
+        snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
         if (stat(p, &s) == 0 && S_ISDIR(s.st_mode)) snprintf(names[count++], 256, "%s", e->d_name);
     }
     closedir(d);
-    qsort(names[1], count - 1, 256, cmp);
+    if (count > start) qsort(names[start], count - start, 256, cmp);
+}
+
+static long fileSize(const char *p) {
+    struct stat s;
+    return (stat(p, &s) == 0 && S_ISREG(s.st_mode)) ? (long)s.st_size : -1;
+}
+
+/* Copy via a temp file so a failed copy never leaves a half-written script */
+static int copyFile(const char *src, const char *dst) {
+    static char buf[1 << 16];
+    char tmp[620];
+    size_t n;
+    int ok = 1;
+    FILE *in = fopen(src, "rb"), *out;
+    snprintf(tmp, sizeof tmp, "%s.tmp", dst);
+    if (!in) return 0;
+    out = fopen(tmp, "wb");
+    if (!out) { fclose(in); return 0; }
+    while (ok && (n = fread(buf, 1, sizeof buf, in)) > 0) ok = fwrite(buf, 1, n, out) == n;
+    if (ferror(in)) ok = 0;
+    fclose(in);
+    if (fclose(out)) ok = 0;
+    if (ok) { remove(dst); ok = rename(tmp, dst) == 0; }
+    else remove(tmp);
+    return ok;
+}
+
+/* A library entry is one .gsc file, or a folder of .gsc files. Fills ef[] and returns the count. */
+static int entryFiles(int i) {
+    int n = 0;
+    if (i == 0) return 0;
+    if (!isDir[i]) { snprintf(ef[0], 256, "%s", names[i]); return 1; }
+    char p[600];
+    snprintf(p, sizeof p, "%s/%s", libDir, names[i]);
+    DIR *d = opendir(p);
+    struct dirent *e;
+    if (!d) return 0;
+    while (n < 64 && (e = readdir(d))) {
+        char *dot = strrchr(e->d_name, '.');
+        if (e->d_name[0] != '.' && dot && !strcasecmp(dot, ".gsc")) snprintf(ef[n++], 256, "%s", e->d_name);
+    }
+    closedir(d);
+    return n;
+}
+
+static void srcPath(int i, const char *f, char *out) {
+    if (isDir[i]) snprintf(out, 600, "%s/%s/%s", libDir, names[i], f);
+    else snprintf(out, 600, "%s/%s", libDir, f);
+}
+
+static int isActive(int i) {
+    int n = entryFiles(i);
+    char sp[600], tp[600];
+    if (n == 0) return 0;
+    for (int k = 0; k < n; k++) {
+        srcPath(i, ef[k], sp);
+        snprintf(tp, sizeof tp, "%s/%s", tgtDir, ef[k]);
+        long a = fileSize(sp), b = fileSize(tp);
+        if (a < 0 || a != b) return 0;
+    }
+    return 1;
+}
+
+static void refreshActive(void) {
+    int first = 0;
+    enabledCount = 0;
+    actv[0] = 0;
+    for (int i = 1; i < count; i++) {
+        actv[i] = isActive(i);
+        if (actv[i] && !first) first = i;
+        enabledCount += actv[i];
+    }
+    actv[0] = enabledCount == 0;
+    if (enabledCount == 0) strcpy(active, "No mod");
+    else if (enabledCount == 1) snprintf(active, sizeof active, "%s", names[first]);
+    else snprintf(active, sizeof active, "%d mods", enabledCount);
+}
+
+/* 1 ok, 0 failed, -1 a different file with that name is already in the scripts folder */
+static int toggle3(int i, int enable) {
+    int n = entryFiles(i), ok = 1;
+    char sp[600], tp[600];
+    if (n == 0) return 0;
+    if (enable) {
+        for (int k = 0; k < n; k++) {
+            srcPath(i, ef[k], sp);
+            snprintf(tp, sizeof tp, "%s/%s", tgtDir, ef[k]);
+            if (fileSize(tp) >= 0 && fileSize(tp) != fileSize(sp)) return -1;
+        }
+        for (int k = 0; k < n && ok; k++) {
+            srcPath(i, ef[k], sp);
+            snprintf(tp, sizeof tp, "%s/%s", tgtDir, ef[k]);
+            if (fileSize(tp) != fileSize(sp)) ok = copyFile(sp, tp);
+        }
+    } else {
+        for (int k = 0; k < n; k++) {
+            srcPath(i, ef[k], sp);
+            snprintf(tp, sizeof tp, "%s/%s", tgtDir, ef[k]);
+            /* only delete files that match the library copy, never anything else */
+            if (fileSize(tp) >= 0 && fileSize(tp) == fileSize(sp)) ok &= remove(tp) == 0;
+        }
+    }
+    return ok;
+}
+
+static void scanLib(void) {
+    DIR *d = opendir(libDir);
+    struct dirent *e;
+    struct stat st;
+    char p[600];
+    if (!d) return;
+    while (count < MAX && (e = readdir(d))) {
+        char *dot = strrchr(e->d_name, '.');
+        if (e->d_name[0] == '.' || strpbrk(e->d_name, "\"\\")) continue;
+        snprintf(p, sizeof p, "%s/%s", libDir, e->d_name);
+        if (stat(p, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) isDir[count] = 1;
+        else if (S_ISREG(st.st_mode) && dot && !strcasecmp(dot, ".gsc")) isDir[count] = 0;
+        else continue;
+        snprintf(names[count++], 256, "%s", e->d_name);
+    }
+    closedir(d);
+    for (int i = 1; i < count; i++)            /* sort by name, keeping isDir in step */
+        for (int j = i + 1; j < count; j++)
+            if (strcasecmp(names[j], names[i]) < 0) {
+                char t[256];
+                int td = isDir[i];
+                memcpy(t, names[i], 256); memcpy(names[i], names[j], 256); memcpy(names[j], t, 256);
+                isDir[i] = isDir[j]; isDir[j] = td;
+            }
+}
+
+static void readActive(void) { if (kind == 1) readActiveMw2(); else refreshActive(); }
+static int setMod(const char *name) { return setModMw2(name); }
+static const char *modValue(int i) { return ISNONE(i) ? "" : names[i]; }
+
+static void loadList(int k, const char *title, const char *mdir) {
+    kind = k;
+    emptyList = 0;
+    snprintf(curTitle, sizeof curTitle, "%s", title);
+    strcpy(status, "Close the game before changing mods.");
+    count = 0;
+    if (k == 1) { strcpy(names[0], "No mod"); count = 1; scanDir(GAME "/mods", 1); }
+    else {
+        mkdir(LIBROOT, 0777);
+        snprintf(libDir, sizeof libDir, LIBROOT "/%s", mdir);
+        snprintf(tgtDir, sizeof tgtDir, T6SCRIPTS "/%s", mdir);
+        mkdir(libDir, 0777);
+        mkdir(tgtDir, 0777);
+        strcpy(names[0], "No mod");
+        isDir[0] = 0;
+        count = 1;
+        scanLib();
+        if (count == 1) snprintf(status, sizeof status, "No .gsc files found. Put them in /switch/mw2loader/bo2/%s/", mdir);
+    }
+    readActive();
 }
 
 static void saveSettings(void) {
@@ -240,16 +405,16 @@ static void draw(int sel, int top) {
     SDL_Color green = {th->acc[0], th->acc[1], th->acc[2], 255};
     char s[64];
     drawBg();
-    drawHeader("Switch NX MW2 Loader", white);
+    drawHeader(curTitle, white);
     text(small, "By SwitchBrew", 530, 56, 300, grey);
-    text(small, "Script mods", 64, 112, 300, grey);
+    text(small, kind == 1 ? "Script mods" : "Script mods (.gsc)", 64, 112, 300, grey);
     snprintf(s, sizeof s, "%d/%d", sel + 1, count);
     text(small, s, 710, 112, 100, grey);
     for (int i = top; i < count && i < top + ROWS; i++) {
         int y = 144 + (i - top) * 54;
         if (i == sel) { boxc(60, y, 710, 48, th->row); boxc(60, y, 4, 48, th->acc); }
         text(med, names[i], 80, y + 8, 580, white);
-        if (!strcmp(names[i], active)) text(small, "Active", 690, y + 13, 70, green);
+        if (kind == 3 ? actv[i] : !strcmp(names[i], active)) text(small, "Active", 690, y + 13, 70, green);
     }
     boxc(810, 112, 410, 2, th->acc);
     boxc(810, 114, 410, 220, th->panel);
@@ -258,7 +423,7 @@ static void draw(int sel, int top) {
     text(small, "Selected", 830, 230, 370, grey);
     text(med, names[sel], 830, 260, 370, green);
     text(small, status, 64, 650, 520, grey);
-    text(small, sel ? "A  Enable     B  Back     +  Exit" : "A  Disable     B  Back     +  Exit", 620, 650, 440, white);
+    text(small, !ISNONE(sel) ? "A  Enable     B  Back     +  Exit" : "A  Disable     B  Back     +  Exit", 620, 650, 440, white);
     if (prog >= 0) {
         char pc[16];
         boxc(330, 250, 620, 200, th->acc);
@@ -272,13 +437,13 @@ static void draw(int sel, int top) {
     SDL_RenderPresent(ren);
 }
 
-typedef struct { const char *name, *tag1, *tag2, *icon; } Mode;
+typedef struct { const char *name, *tag1, *tag2, *icon, *dir; } Mode;
 typedef struct { const char *name, *sub, *tag, *icon; int ready, nmodes; Mode modes[2]; } Game;
 static const Game games[] = {
     {"Modern Warfare 2", "Script mods", "MW2", ROOT "/icons/mw2.png", 1},
     {"Black Ops 2", "Multiplayer, Zombies", "BO2", ROOT "/icons/bo2.png", 0, 2,
-        {{"Multiplayer", "BO2", "MP", ROOT "/icons/bo2_mp.png"},
-         {"Zombies", "BO2", "ZM", ROOT "/icons/bo2_zm.png"}}},
+        {{"Multiplayer", "BO2", "MP", ROOT "/icons/bo2_mp.png", "mp"},
+         {"Zombies", "BO2", "ZM", ROOT "/icons/bo2_zm.png", "zm"}}},
 };
 #define NGAMES ((int)(sizeof games / sizeof games[0]))
 static SDL_Texture *icons[NGAMES], *modeIcons[NGAMES][2];
@@ -373,18 +538,44 @@ static void drawSettings(int sel) {
     SDL_RenderPresent(ren);
 }
 
+static void apply3(int i, int top) {
+    int rc = 1;
+    for (prog = 0; prog < 100 && rc > 0; prog += 2) {
+        snprintf(pmsg, sizeof pmsg, prog < 30 ? "Preparing %s..." : prog < 70 ? (i ? "Copying into scripts..." : "Removing from scripts...") : "Verifying...", names[i]);
+        if (prog == 30) {
+            for (int j = 1; j < count && rc > 0; j++)        /* only one mod at a time, like MW2 */
+                if (j != i && isActive(j)) rc = toggle3(j, 0);
+            if (rc > 0 && i > 0) rc = toggle3(i, 1);
+        }
+        if (prog == 70) { refreshActive(); if (!actv[i]) rc = 0; }
+        if (anim) { draw(i, top); SDL_Delay(25); }
+    }
+    refreshActive();
+    if (rc > 0) {
+        prog = 100;
+        strcpy(pmsg, i ? "Mod loaded" : "Mods disabled");
+        strcpy(status, i ? "Mod set. Start the game." : "Mods disabled.");
+    } else {
+        strcpy(pmsg, rc < 0 ? "A different file is in the way." : "Failed. Check the SD card.");
+        strcpy(status, rc < 0 ? "A different file with that name is already in the scripts folder." : "Could not change the mod. Check the SD card.");
+    }
+    if (anim) { draw(i, top); SDL_Delay(rc > 0 ? 900 : 1500); }
+    prog = -1;
+}
+
 static void apply(int i, int top) {
     int ok = 1;
+    if (kind == 3) { apply3(i, top); return; }
     if (!anim) {
-        ok = setMod(i ? names[i] : "");
+        ok = setMod(modValue(i));
         if (ok) { readActive(); ok = !strcmp(active, names[i]); }
-        if (ok) strcpy(status, i ? "Mod loaded. Start Multiplayer." : "Mods disabled.");
+        if (ok) strcpy(status, !ISNONE(i) ? "Mod loaded. Start the game." : "Mods disabled.");
         else { readActive(); strcpy(status, "Could not set the mod. Check the SD card."); }
         return;
     }
     for (prog = 0; prog < 100 && ok; prog += 2) {
-        snprintf(pmsg, sizeof pmsg, prog < 30 ? "Preparing %s..." : prog < 70 ? "Writing mw2mp.toml..." : "Verifying...", names[i]);
-        if (prog == 30) ok = setMod(i ? names[i] : "");
+        snprintf(pmsg, sizeof pmsg, prog < 30 ? "Preparing %s..." : prog < 70 ? "Writing settings..." : "Verifying...", names[i]);
+        if (prog == 30) ok = setMod(modValue(i));
         if (prog == 70) { readActive(); ok = !strcmp(active, names[i]); }
         draw(i, top);
         SDL_Delay(25);
@@ -392,8 +583,8 @@ static void apply(int i, int top) {
     if (ok) {
         prog = 100;
         strcpy(active, names[i]);
-        strcpy(pmsg, i ? "Mod loaded" : "Mods disabled");
-        strcpy(status, i ? "Mod set. Start Multiplayer." : "Mods disabled.");
+        strcpy(pmsg, !ISNONE(i) ? "Mod loaded" : "Mods disabled");
+        strcpy(status, !ISNONE(i) ? "Mod set. Start the game." : "Mods disabled.");
         draw(i, top);
         SDL_Delay(900);
     } else {
@@ -422,11 +613,9 @@ int main(void) {
     PlFontData font;
     PadState pad;
     SDL_Event ev;
-    int sel = 0, top = 0, page = 0, back = 0, srow = 0, gsel = 0, msel = 0;
+    int sel = 0, top = 0, page = 0, back = 0, srow = 0, gsel = 0, msel = 0, modsFrom = 0;
     mkdir(ROOT, 0777);
     loadSettings();
-    readActive();
-    scan();
     if (R_FAILED(plInitialize(PlServiceType_User))) return 1;
     plGetSharedFontByType(&font, PlSharedFontType_Standard);
     SDL_Init(SDL_INIT_VIDEO);
@@ -490,7 +679,7 @@ int main(void) {
                 if (k & HidNpadButton_AnyLeft) { gsel = (gsel + NGAMES - 1) % NGAMES; homeMsg[0] = 0; }
                 if (k & HidNpadButton_A) {
                     if (games[gsel].nmodes) { msel = 0; homeMsg[0] = 0; page = 3; continue; }
-                    if (games[gsel].ready) { page = 2; continue; }
+                    if (games[gsel].ready) { loadList(1, games[gsel].name, NULL); sel = top = 0; modsFrom = 0; page = 2; continue; }
                     snprintf(homeMsg, sizeof homeMsg, "%s has no mod support set up yet.", games[gsel].name);
                 }
             } else {
@@ -508,11 +697,16 @@ int main(void) {
             if (k & HidNpadButton_B) { homeMsg[0] = 0; page = 0; continue; }
             if (k & HidNpadButton_AnyRight) { msel = (msel + 1) % n; homeMsg[0] = 0; }
             if (k & HidNpadButton_AnyLeft) { msel = (msel + n - 1) % n; homeMsg[0] = 0; }
-            if (k & HidNpadButton_A)
-                snprintf(homeMsg, sizeof homeMsg, "%s %s has no mod support set up yet.", games[gsel].name, games[gsel].modes[msel].name);
+            if (k & HidNpadButton_A) {
+                char t[96];
+                snprintf(t, sizeof t, "%s %s", games[gsel].name, games[gsel].modes[msel].name);
+                loadList(3, t, games[gsel].modes[msel].dir);
+                sel = top = 0; modsFrom = 3; page = 2;
+                continue;
+            }
             drawModes(gsel, msel);
         } else if (page == 2) {
-            if (k & HidNpadButton_B) { page = 0; continue; }
+            if (k & HidNpadButton_B) { page = modsFrom; continue; }
             if (k & HidNpadButton_AnyDown) sel = (sel + 1) % count;
             if (k & HidNpadButton_AnyUp) sel = (sel + count - 1) % count;
             if (sel < top) top = sel;
