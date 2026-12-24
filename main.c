@@ -381,6 +381,7 @@ static const SDL_Rect pwrBtn = {60, 636, 190, 48}, rstBtn = {270, 636, 190, 48};
 static char homeMsg[96];
 static int hrow = 0, hbtn = 0; /* home focus: row 0 tiles, row 1 buttons (0 power, 1 restart, 2 settings) */
 static int confirmDlg = 0; /* 0 none, 1 power off, 2 restart */
+static int warnDlg = 0;    /* BO2 porting notice */
 
 static void drawBtn(const SDL_Rect *b, const char *label, SDL_Color white, int focus) {
     boxc(b->x, b->y, b->w, b->h, th->acc);
@@ -480,6 +481,14 @@ static void drawHome(int sel) {
         text(med, confirmDlg == 1 ? "Power off the console?" : "Restart the console?", 370, 290, 540, white);
         text(small, "Unsaved game progress will be lost.", 370, 340, 540, grey);
         text(med, "A  Yes          B  Cancel", 370, 390, 540, green);
+    }
+    if (warnDlg) {
+        boxc(240, 230, 800, 260, th->acc);
+        boxc(242, 232, 796, 256, th->panel);
+        text(big, "Please Note*", 280, 258, 720, green);
+        text(med, "Some GSC Files May Not Work Due To Needing", 280, 330, 730, white);
+        text(med, "Porting To Work On This Version Of Blackops II", 280, 366, 730, white);
+        text(med, "A  OK          B  Cancel", 280, 430, 720, green);
     }
     SDL_RenderPresent(ren);
 }
@@ -644,6 +653,7 @@ int main(void) {
         padUpdate(&pad);
         u64 k = padGetButtonsDown(&pad);
         while (SDL_PollEvent(&ev)) {
+            if (ev.type == SDL_FINGERDOWN && warnDlg) { k |= HidNpadButton_A; continue; }
             if (ev.type != SDL_FINGERDOWN || confirmDlg) continue;
             int x = (int)(ev.tfinger.x * 1280), y = (int)(ev.tfinger.y * 720);
             if (page == 0 && x >= setBtn.x && x < setBtn.x + setBtn.w && y >= setBtn.y && y < setBtn.y + setBtn.h) { hrow = 1; hbtn = 2; k |= HidNpadButton_A; }
@@ -664,6 +674,12 @@ int main(void) {
         }
         if (k & HidNpadButton_Plus) break;
         if (page == 0) {
+            if (warnDlg) {
+                if (k & HidNpadButton_A) { warnDlg = 0; msel = 0; homeMsg[0] = 0; page = 3; continue; }
+                if (k & HidNpadButton_B) warnDlg = 0;
+                drawHome(gsel);
+                continue;
+            }
             if (confirmDlg) {
                 if (k & HidNpadButton_A) doPower();
                 else if (k & HidNpadButton_B) confirmDlg = 0;
@@ -678,9 +694,9 @@ int main(void) {
                 if (k & HidNpadButton_AnyRight) { gsel = (gsel + 1) % NGAMES; homeMsg[0] = 0; }
                 if (k & HidNpadButton_AnyLeft) { gsel = (gsel + NGAMES - 1) % NGAMES; homeMsg[0] = 0; }
                 if (k & HidNpadButton_A) {
-                    if (games[gsel].nmodes) { msel = 0; homeMsg[0] = 0; page = 3; continue; }
-                    if (games[gsel].ready) { loadList(1, games[gsel].name, NULL); sel = top = 0; modsFrom = 0; page = 2; continue; }
-                    snprintf(homeMsg, sizeof homeMsg, "%s has no mod support set up yet.", games[gsel].name);
+                    if (games[gsel].nmodes) { homeMsg[0] = 0; warnDlg = 1; }
+                    else if (games[gsel].ready) { loadList(1, games[gsel].name, NULL); sel = top = 0; modsFrom = 0; page = 2; continue; }
+                    else snprintf(homeMsg, sizeof homeMsg, "%s has no mod support set up yet.", games[gsel].name);
                 }
             } else {
                 if ((k & HidNpadButton_AnyRight) && hbtn < 2) hbtn++;
