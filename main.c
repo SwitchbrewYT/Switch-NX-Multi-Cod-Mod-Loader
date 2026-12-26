@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <strings.h>
 #include <sys/stat.h>
 
@@ -32,10 +33,41 @@ static const Theme themes[] = {
     {"Teal",   {70, 210, 200},  {32, 90, 88},  {24, 56, 56}, {16, 36, 38}},
     {"Yellow", {240, 210, 70},  {100, 88, 34}, {58, 52, 26}, {38, 34, 18}},
     {"Pink",   {240, 120, 180}, {105, 50, 80}, {60, 32, 50}, {40, 20, 34}},
+    {"Rainbow", {235, 90, 90},  {105, 44, 44}, {58, 28, 28}, {40, 18, 18}},   /* colours are filled in live */
 };
 #define NTHEMES ((int)(sizeof themes / sizeof themes[0]))
+#define RAINBOW (NTHEMES - 1)
+static Theme rainbowTheme;
 static int themeIdx = 0, dim = 60, anim = 1;
 static const Theme *th = &themes[0];
+
+static void setTheme(int i) {
+    themeIdx = i;
+    if (i == RAINBOW) { rainbowTheme = themes[RAINBOW]; th = &rainbowTheme; }
+    else th = &themes[i];
+}
+
+static void hsv(float h, float s, float v, Uint8 *o) {
+    float c = v * s, x = c * (1.0f - fabsf(fmodf(h / 60.0f, 2.0f) - 1.0f)), m = v - c, r = 0, g = 0, b = 0;
+    if (h < 60) { r = c; g = x; }
+    else if (h < 120) { r = x; g = c; }
+    else if (h < 180) { g = c; b = x; }
+    else if (h < 240) { g = x; b = c; }
+    else if (h < 300) { r = x; b = c; }
+    else { r = c; b = x; }
+    o[0] = (Uint8)((r + m) * 255); o[1] = (Uint8)((g + m) * 255); o[2] = (Uint8)((b + m) * 255);
+}
+
+/* Rainbow: one full trip round the colour wheel every 12 seconds */
+static void updateRainbow(void) {
+    float h;
+    if (themeIdx != RAINBOW) return;
+    h = (float)(SDL_GetTicks() % 12000) * 360.0f / 12000.0f;
+    hsv(h, 0.62f, 0.95f, rainbowTheme.acc);
+    hsv(h, 0.60f, 0.42f, rainbowTheme.row);
+    hsv(h, 0.55f, 0.25f, rainbowTheme.panel);
+    hsv(h, 0.50f, 0.15f, rainbowTheme.bg);
+}
 static int count = 1, prog = -1;
 static char bgNames[MAXBG][256] = {"None"}, curBg[256] = "background.png";
 static int bgCount = 1, bgIdx = 0, bgFail = 0;
@@ -310,7 +342,7 @@ static void loadSettings(void) {
     if (themeIdx < 0 || themeIdx >= NTHEMES) themeIdx = 0;
     if (dim < 0 || dim > 80) dim = 60;
     anim = anim != 0;
-    th = &themes[themeIdx];
+    setTheme(themeIdx);
 }
 
 static SDL_Renderer *ren;
@@ -370,6 +402,7 @@ static void text(TTF_Font *f, const char *s, int x, int y, int maxw, SDL_Color c
 static void boxc(int x, int y, int w, int h, const Uint8 *c) { box(x, y, w, h, c[0], c[1], c[2]); }
 
 static void drawBg(void) {
+    updateRainbow();
     if (bg) {
         SDL_RenderCopy(ren, bg, NULL, NULL);
         SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
@@ -647,7 +680,7 @@ static void apply(int i, int top) {
 }
 
 static void change(int row, int dir) {
-    if (row == 0) { themeIdx = (themeIdx + NTHEMES + dir) % NTHEMES; th = &themes[themeIdx]; }
+    if (row == 0) { setTheme((themeIdx + NTHEMES + dir) % NTHEMES); }
     else if (row == 1) { dim += dir * 10; if (dim < 0) dim = 0; if (dim > 80) dim = 80; }
     else if (row == 2) anim = !anim;
     else {
@@ -662,6 +695,7 @@ static void change(int row, int dir) {
 static SDL_Texture *splashTex;
 
 static void drawSplash(int pct) {
+    updateRainbow();
     SDL_Color white = {232, 238, 248, 255}, grey = {132, 148, 168, 255};
     char s[32];
     boxc(0, 0, 1280, 720, th->bg);
