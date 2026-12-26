@@ -448,6 +448,7 @@ static const Game games[] = {
         {{"Multiplayer", "BO2", "MP", ROOT "/icons/bo2_mp.png", "mp"},
          {"Zombies", "BO2", "ZM", ROOT "/icons/bo2_zm.png", "zm"}}},
     {"Call of Duty 4", "Not set up yet", "COD4", ROOT "/icons/cod4.png", 0, 0},
+    {"Call Of Duty Black Ops", "Not set up yet", "BO1", ROOT "/icons/bo1.png", 0, 0},
 };
 #define NGAMES ((int)(sizeof games / sizeof games[0]))
 static SDL_Texture *icons[NGAMES], *modeIcons[NGAMES][2];
@@ -470,8 +471,32 @@ static void drawHome(int sel) {
             SDL_Rect in = {r.x + 3, r.y + 3, r.w - 6, r.h - 6};
             SDL_RenderCopy(ren, icons[i], NULL, &in);
         } else text(big, games[i].tag, r.x + 24, r.y + 44, r.w - 40, on ? green : white);
-        text(small, games[i].name, r.x, r.y + r.h + 10, 150, white);
-        text(small, games[i].sub, r.x, r.y + r.h + 34, 150, grey);
+        {   /* long names wrap onto a second line instead of being cut off */
+            const char *nm = games[i].name;
+            int ty = r.y + r.h + 10, w = 0, h = 0, cut = -1;
+            TTF_SizeUTF8(small, nm, &w, &h);
+            if (w > 150) {
+                for (int c = 0; nm[c]; c++) {
+                    char t[96];
+                    int tw = 0;
+                    if (nm[c] != ' ') continue;
+                    snprintf(t, sizeof t, "%.*s", c, nm);
+                    TTF_SizeUTF8(small, t, &tw, &h);
+                    if (tw <= 150) cut = c;
+                }
+            }
+            if (cut > 0) {
+                char l1[96];
+                snprintf(l1, sizeof l1, "%.*s", cut, nm);
+                text(small, l1, r.x, ty, 150, white);
+                text(small, nm + cut + 1, r.x, ty + 24, 150, white);
+                ty += 48;
+            } else {
+                text(small, nm, r.x, ty, 150, white);
+                ty += 24;
+            }
+            text(small, games[i].sub, r.x, ty, 150, grey);
+        }
     }
     text(small, homeMsg, 64, 590, 900, grey);
     text(small, "A  Select     +  Exit", 620, 650, 440, white);
