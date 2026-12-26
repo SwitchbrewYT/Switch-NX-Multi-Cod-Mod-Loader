@@ -100,7 +100,7 @@ static int setModMw2(const char *name) {
 static int cmp(const void *a, const void *b) { return strcasecmp(a, b); }
 
 #define T6SCRIPTS "sdmc:/switch/t6game/scripts"
-#define LIBROOT ROOT "/bo2"
+#define BO1SCRIPTS "sdmc:/switch/OpenBLOPS-NX/scripts"
 #define ISNONE(i) ((i) == 0)
 static int kind = 1;            /* 1 = MW2 (mw2mp.toml), 3 = BO2 (.gsc files copied into scripts/<mode>) */
 static int emptyList = 0;
@@ -257,7 +257,7 @@ static void readActive(void) { if (kind == 1) readActiveMw2(); else refreshActiv
 static int setMod(const char *name) { return setModMw2(name); }
 static const char *modValue(int i) { return ISNONE(i) ? "" : names[i]; }
 
-static void loadList(int k, const char *title, const char *mdir) {
+static void loadList(int k, const char *title, const char *mdir, const char *scriptsBase, const char *libName) {
     kind = k;
     emptyList = 0;
     snprintf(curTitle, sizeof curTitle, "%s", title);
@@ -265,16 +265,19 @@ static void loadList(int k, const char *title, const char *mdir) {
     count = 0;
     if (k == 1) { strcpy(names[0], "No mod"); count = 1; scanDir(GAME "/mods", 1); }
     else {
-        mkdir(LIBROOT, 0777);
-        snprintf(libDir, sizeof libDir, LIBROOT "/%s", mdir);
-        snprintf(tgtDir, sizeof tgtDir, T6SCRIPTS "/%s", mdir);
+        char lroot[300];
+        snprintf(lroot, sizeof lroot, "%s/%s", ROOT, libName);
+        mkdir(lroot, 0777);
+        snprintf(libDir, sizeof libDir, "%s/%s", lroot, mdir);
+        mkdir(scriptsBase, 0777);
+        snprintf(tgtDir, sizeof tgtDir, "%s/%s", scriptsBase, mdir);
         mkdir(libDir, 0777);
         mkdir(tgtDir, 0777);
         strcpy(names[0], "No mod");
         isDir[0] = 0;
         count = 1;
         scanLib();
-        if (count == 1) snprintf(status, sizeof status, "No .gsc files. Add some to the app folder: bo2/%s/", mdir);
+        if (count == 1) snprintf(status, sizeof status, "No .gsc files. Add some to the app folder: %s/%s/", libName, mdir);
     }
     readActive();
 }
@@ -373,7 +376,7 @@ static void drawBg(void) {
 
 static void drawHeader(const char *title, SDL_Color white) {
     boxc(60, 36, 5, 46, th->acc);
-    text(big, title, 78, 34, 600, white);
+    text(big, title, 78, 34, 900, white);
 }
 
 /* Button in the bottom right corner of the main screen */
@@ -409,7 +412,7 @@ static void draw(int sel, int top) {
     char s[64];
     drawBg();
     drawHeader(curTitle, white);
-    text(small, "By SwitchBrew", 530, 56, 300, grey);
+    text(small, "By SwitchBrew", 1110, 56, 300, grey);
     text(small, kind == 1 ? "Script mods" : "Script mods (.gsc)", 64, 112, 300, grey);
     snprintf(s, sizeof s, "%d/%d", sel + 1, count);
     text(small, s, 710, 112, 100, grey);
@@ -441,16 +444,16 @@ static void draw(int sel, int top) {
 }
 
 typedef struct { const char *name, *tag1, *tag2, *icon, *dir; int ready; } Mode;
-typedef struct { const char *name, *sub, *tag, *icon; int ready, nmodes; Mode modes[2]; int warn; } Game;
+typedef struct { const char *name, *sub, *tag, *icon; int ready, nmodes; Mode modes[2]; int warn; const char *scripts, *lib; } Game;
 static const Game games[] = {
     {"Modern Warfare 2", "Script mods", "MW2", ROOT "/icons/mw2.png", 1},
     {"Black Ops 2", "Multiplayer, Zombies", "BO2", ROOT "/icons/bo2.png", 0, 2,
         {{"Multiplayer", "BO2", "MP", ROOT "/icons/bo2_mp.png", "mp", 1},
-         {"Zombies", "BO2", "ZM", ROOT "/icons/bo2_zm.png", "zm", 1}}, 1},
+         {"Zombies", "BO2", "ZM", ROOT "/icons/bo2_zm.png", "zm", 1}}, 1, T6SCRIPTS, "bo2"},
     {"Call of Duty 4", "Not set up yet", "COD4", ROOT "/icons/cod4.png", 0, 0},
     {"Call Of Duty Black Ops", "Multiplayer, Zombies", "BO1", ROOT "/icons/bo1.png", 0, 2,
-        {{"Multiplayer", "BO1", "MP", ROOT "/icons/bo1_mp.png", "mp", 0},
-         {"Zombies", "BO1", "ZM", ROOT "/icons/bo1_zm.png", "zm", 0}}, 0},
+        {{"Multiplayer", "BO1", "MP", ROOT "/icons/bo1_mp.png", "mp", 1},
+         {"Zombies", "BO1", "ZM", ROOT "/icons/bo1_zm.png", "zm", 1}}, 0, BO1SCRIPTS, "bo1"},
 };
 #define NGAMES ((int)(sizeof games / sizeof games[0]))
 static SDL_Texture *icons[NGAMES], *modeIcons[NGAMES][2];
@@ -783,7 +786,7 @@ int main(void) {
                         if (games[gsel].warn) warnDlg = 1;
                         else { msel = 0; page = 3; continue; }
                     }
-                    else if (games[gsel].ready) { loadList(1, games[gsel].name, NULL); sel = top = 0; modsFrom = 0; page = 2; continue; }
+                    else if (games[gsel].ready) { loadList(1, games[gsel].name, NULL, NULL, NULL); sel = top = 0; modsFrom = 0; page = 2; continue; }
                     else snprintf(homeMsg, sizeof homeMsg, "%s has no mod support set up yet.", games[gsel].name);
                 }
             } else {
@@ -807,7 +810,7 @@ int main(void) {
                 if (!games[gsel].modes[msel].ready) {
                     snprintf(homeMsg, sizeof homeMsg, "%s has no mod support set up yet.", t);
                 } else {
-                    loadList(3, t, games[gsel].modes[msel].dir);
+                    loadList(3, t, games[gsel].modes[msel].dir, games[gsel].scripts, games[gsel].lib);
                     sel = top = 0; modsFrom = 3; page = 2;
                     continue;
                 }
