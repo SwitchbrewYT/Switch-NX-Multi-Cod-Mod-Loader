@@ -603,6 +603,7 @@ static void drawCredits(void) {
         {"Black Ops port", "OpenBLOPS-NX by HDErick"},
         {"Homebrew tools", "devkitPro and libnx"},
         {"Graphics and text", "SDL2, SDL2_image and SDL2_ttf"},
+        {"Special thanks", "Motions, for keeping me motivated and giving me ideas to make the app better"},
     };
     drawBg();
     drawHeader("Credits", white);
@@ -610,7 +611,7 @@ static void drawCredits(void) {
     boxc(60, 112, 1160, 2, th->acc);
     boxc(60, 114, 1160, 440, th->panel);
     for (int i = 0; i < (int)(sizeof lines / sizeof lines[0]); i++) {
-        int y = 140 + i * 62;
+        int y = 134 + i * 58;
         text(small, lines[i][0], 90, y, 400, grey);
         text(med, lines[i][1], 90, y + 24, 1000, i == 0 ? green : white);
     }
