@@ -28,7 +28,12 @@ static const Theme themes[] = {
     {"Green",  {185, 225, 90},  {60, 84, 44},  {32, 45, 29}, {24, 34, 22}},
     {"Purple", {170, 120, 235}, {70, 50, 105}, {42, 32, 62}, {28, 22, 42}},
     {"Orange", {240, 160, 70},  {105, 68, 36}, {60, 42, 28}, {36, 28, 20}},
+    {"Red",    {235, 90, 90},   {105, 44, 44}, {58, 28, 28}, {40, 18, 18}},
+    {"Teal",   {70, 210, 200},  {32, 90, 88},  {24, 56, 56}, {16, 36, 38}},
+    {"Yellow", {240, 210, 70},  {100, 88, 34}, {58, 52, 26}, {38, 34, 18}},
+    {"Pink",   {240, 120, 180}, {105, 50, 80}, {60, 32, 50}, {40, 20, 34}},
 };
+#define NTHEMES ((int)(sizeof themes / sizeof themes[0]))
 static int themeIdx = 0, dim = 60, anim = 1;
 static const Theme *th = &themes[0];
 static int count = 1, prog = -1;
@@ -302,7 +307,7 @@ static void loadSettings(void) {
         }
         fclose(f);
     }
-    if (themeIdx < 0 || themeIdx > 3) themeIdx = 0;
+    if (themeIdx < 0 || themeIdx >= NTHEMES) themeIdx = 0;
     if (dim < 0 || dim > 80) dim = 60;
     anim = anim != 0;
     th = &themes[themeIdx];
@@ -642,7 +647,7 @@ static void apply(int i, int top) {
 }
 
 static void change(int row, int dir) {
-    if (row == 0) { themeIdx = (themeIdx + 4 + dir) % 4; th = &themes[themeIdx]; }
+    if (row == 0) { themeIdx = (themeIdx + NTHEMES + dir) % NTHEMES; th = &themes[themeIdx]; }
     else if (row == 1) { dim += dir * 10; if (dim < 0) dim = 0; if (dim > 80) dim = 80; }
     else if (row == 2) anim = !anim;
     else {
