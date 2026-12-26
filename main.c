@@ -419,10 +419,11 @@ static void drawHeader(const char *title, SDL_Color white) {
 
 /* Button in the bottom right corner of the main screen */
 static const SDL_Rect setBtn = {1070, 636, 150, 48};
+static const SDL_Rect credBtn = {900, 636, 150, 48}; /* left of Settings */
 
 static const SDL_Rect pwrBtn = {60, 636, 190, 48}, rstBtn = {270, 636, 190, 48};
 static char homeMsg[96];
-static int hrow = 0, hbtn = 0; /* home focus: row 0 tiles, row 1 buttons (0 power, 1 restart, 2 settings) */
+static int hrow = 0, hbtn = 0; /* home focus: row 0 tiles, row 1 buttons (0 power, 1 restart, 2 credits, 3 settings) */
 static int confirmDlg = 0; /* 0 none, 1 power off, 2 restart */
 static int warnDlg = 0;    /* BO2 porting notice */
 
@@ -545,7 +546,8 @@ static void drawHome(int sel) {
     text(small, "A  Select     +  Exit", 620, 650, 440, white);
     drawBtn(&pwrBtn, "Power Off", white, hrow == 1 && hbtn == 0);
     drawBtn(&rstBtn, "Restart", white, hrow == 1 && hbtn == 1);
-    drawBtn(&setBtn, "Y  Settings", white, hrow == 1 && hbtn == 2);
+    drawBtn(&credBtn, "Credits", white, hrow == 1 && hbtn == 2);
+    drawBtn(&setBtn, "Y  Settings", white, hrow == 1 && hbtn == 3);
     if (confirmDlg) {
         boxc(330, 250, 620, 200, th->acc);
         boxc(332, 252, 616, 196, th->panel);
@@ -588,6 +590,32 @@ static void drawModes(int gi, int msel) {
     }
     text(small, homeMsg, 64, 590, 900, grey);
     text(small, "A  Select     B  Back     +  Exit", 620, 650, 440, white);
+    SDL_RenderPresent(ren);
+}
+
+static void drawCredits(void) {
+    SDL_Color white = {232, 238, 248, 255}, grey = {132, 148, 168, 255};
+    SDL_Color green = {th->acc[0], th->acc[1], th->acc[2], 255};
+    static const char *lines[][2] = {
+        {"Created by", "SwitchBrew"},
+        {"Modern Warfare 2 port", "mw2nx by kyokoxdev"},
+        {"Black Ops 2 port", "BO2-Requiem-NX by HDErick"},
+        {"Black Ops port", "OpenBLOPS-NX by HDErick"},
+        {"Homebrew tools", "devkitPro and libnx"},
+        {"Graphics and text", "SDL2, SDL2_image and SDL2_ttf"},
+    };
+    drawBg();
+    drawHeader("Credits", white);
+    text(small, "By SwitchBrew", 1110, 56, 300, grey);
+    boxc(60, 112, 1160, 2, th->acc);
+    boxc(60, 114, 1160, 440, th->panel);
+    for (int i = 0; i < (int)(sizeof lines / sizeof lines[0]); i++) {
+        int y = 140 + i * 62;
+        text(small, lines[i][0], 90, y, 400, grey);
+        text(med, lines[i][1], 90, y + 24, 1000, i == 0 ? green : white);
+    }
+    text(small, "Call of Duty is a trademark of Activision. This app is not affiliated with Activision or Nintendo.", 64, 590, 1150, grey);
+    text(small, "B  Back     +  Exit", 900, 650, 320, white);
     SDL_RenderPresent(ren);
 }
 
@@ -784,7 +812,8 @@ int main(void) {
             if (ev.type == SDL_FINGERDOWN && warnDlg) { k |= HidNpadButton_A; continue; }
             if (ev.type != SDL_FINGERDOWN || confirmDlg) continue;
             int x = (int)(ev.tfinger.x * 1280), y = (int)(ev.tfinger.y * 720);
-            if (page == 0 && x >= setBtn.x && x < setBtn.x + setBtn.w && y >= setBtn.y && y < setBtn.y + setBtn.h) { hrow = 1; hbtn = 2; k |= HidNpadButton_A; }
+            if (page == 0 && x >= setBtn.x && x < setBtn.x + setBtn.w && y >= setBtn.y && y < setBtn.y + setBtn.h) { hrow = 1; hbtn = 3; k |= HidNpadButton_A; }
+            else if (page == 0 && x >= credBtn.x && x < credBtn.x + credBtn.w && y >= credBtn.y && y < credBtn.y + credBtn.h) { hrow = 1; hbtn = 2; k |= HidNpadButton_A; }
             else if (page == 0 && x >= pwrBtn.x && x < pwrBtn.x + pwrBtn.w && y >= pwrBtn.y && y < pwrBtn.y + pwrBtn.h) { hrow = 1; hbtn = 0; k |= HidNpadButton_A; }
             else if (page == 0 && x >= rstBtn.x && x < rstBtn.x + rstBtn.w && y >= rstBtn.y && y < rstBtn.y + rstBtn.h) { hrow = 1; hbtn = 1; k |= HidNpadButton_A; }
             else if (page == 3) {
@@ -831,15 +860,19 @@ int main(void) {
                     else snprintf(homeMsg, sizeof homeMsg, "%s has no mod support set up yet.", games[gsel].name);
                 }
             } else {
-                if ((k & HidNpadButton_AnyRight) && hbtn < 2) hbtn++;
+                if ((k & HidNpadButton_AnyRight) && hbtn < 3) hbtn++;
                 if ((k & HidNpadButton_AnyLeft) && hbtn > 0) hbtn--;
                 if (k & HidNpadButton_A) {
                     homeMsg[0] = 0;
-                    if (hbtn == 2) { rescanBg(); back = 0; page = 1; continue; }
+                    if (hbtn == 3) { rescanBg(); back = 0; page = 1; continue; }
+                    if (hbtn == 2) { page = 4; continue; }
                     confirmDlg = hbtn + 1;
                 }
             }
             drawHome(gsel);
+        } else if (page == 4) {
+            if (k & HidNpadButton_B) { page = 0; continue; }
+            drawCredits();
         } else if (page == 3) {
             int n = games[gsel].nmodes;
             if (k & HidNpadButton_B) { homeMsg[0] = 0; page = 0; continue; }
