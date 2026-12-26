@@ -440,15 +440,17 @@ static void draw(int sel, int top) {
     SDL_RenderPresent(ren);
 }
 
-typedef struct { const char *name, *tag1, *tag2, *icon, *dir; } Mode;
-typedef struct { const char *name, *sub, *tag, *icon; int ready, nmodes; Mode modes[2]; } Game;
+typedef struct { const char *name, *tag1, *tag2, *icon, *dir; int ready; } Mode;
+typedef struct { const char *name, *sub, *tag, *icon; int ready, nmodes; Mode modes[2]; int warn; } Game;
 static const Game games[] = {
     {"Modern Warfare 2", "Script mods", "MW2", ROOT "/icons/mw2.png", 1},
     {"Black Ops 2", "Multiplayer, Zombies", "BO2", ROOT "/icons/bo2.png", 0, 2,
-        {{"Multiplayer", "BO2", "MP", ROOT "/icons/bo2_mp.png", "mp"},
-         {"Zombies", "BO2", "ZM", ROOT "/icons/bo2_zm.png", "zm"}}},
+        {{"Multiplayer", "BO2", "MP", ROOT "/icons/bo2_mp.png", "mp", 1},
+         {"Zombies", "BO2", "ZM", ROOT "/icons/bo2_zm.png", "zm", 1}}, 1},
     {"Call of Duty 4", "Not set up yet", "COD4", ROOT "/icons/cod4.png", 0, 0},
-    {"Call Of Duty Black Ops", "Not set up yet", "BO1", ROOT "/icons/bo1.png", 0, 0},
+    {"Call Of Duty Black Ops", "Multiplayer, Zombies", "BO1", ROOT "/icons/bo1.png", 0, 2,
+        {{"Multiplayer", "BO1", "MP", ROOT "/icons/bo1_mp.png", "mp", 0},
+         {"Zombies", "BO1", "ZM", ROOT "/icons/bo1_zm.png", "zm", 0}}, 0},
 };
 #define NGAMES ((int)(sizeof games / sizeof games[0]))
 static SDL_Texture *icons[NGAMES], *modeIcons[NGAMES][2];
@@ -776,7 +778,11 @@ int main(void) {
                 if (k & HidNpadButton_AnyRight) { gsel = (gsel + 1) % NGAMES; homeMsg[0] = 0; }
                 if (k & HidNpadButton_AnyLeft) { gsel = (gsel + NGAMES - 1) % NGAMES; homeMsg[0] = 0; }
                 if (k & HidNpadButton_A) {
-                    if (games[gsel].nmodes) { homeMsg[0] = 0; warnDlg = 1; }
+                    if (games[gsel].nmodes) {
+                        homeMsg[0] = 0;
+                        if (games[gsel].warn) warnDlg = 1;
+                        else { msel = 0; page = 3; continue; }
+                    }
                     else if (games[gsel].ready) { loadList(1, games[gsel].name, NULL); sel = top = 0; modsFrom = 0; page = 2; continue; }
                     else snprintf(homeMsg, sizeof homeMsg, "%s has no mod support set up yet.", games[gsel].name);
                 }
@@ -798,9 +804,13 @@ int main(void) {
             if (k & HidNpadButton_A) {
                 char t[96];
                 snprintf(t, sizeof t, "%s %s", games[gsel].name, games[gsel].modes[msel].name);
-                loadList(3, t, games[gsel].modes[msel].dir);
-                sel = top = 0; modsFrom = 3; page = 2;
-                continue;
+                if (!games[gsel].modes[msel].ready) {
+                    snprintf(homeMsg, sizeof homeMsg, "%s has no mod support set up yet.", t);
+                } else {
+                    loadList(3, t, games[gsel].modes[msel].dir);
+                    sel = top = 0; modsFrom = 3; page = 2;
+                    continue;
+                }
             }
             drawModes(gsel, msel);
         } else if (page == 2) {
