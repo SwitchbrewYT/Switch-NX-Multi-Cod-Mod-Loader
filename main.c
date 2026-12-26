@@ -12,9 +12,11 @@
 #define GAME "sdmc:/atmosphere/contents/01F2D6C0A9E40000"
 #define MODS GAME "/mods"
 #define CFG GAME "/mw2mp.toml"
-#define ROOT "sdmc:/switch/mw2loader"
+#define DIRNAME "Switch NX Multi Cod Mod Loader"
+#define ROOT "sdmc:/switch/" DIRNAME
+#define OLDROOT "sdmc:/switch/mw2loader"
 #define MAXBG 64
-#define SETFILE "sdmc:/switch/mw2loader/settings.txt"
+#define SETFILE ROOT "/settings.txt"
 #define MAX 128
 #define ROWS 9
 
@@ -272,7 +274,7 @@ static void loadList(int k, const char *title, const char *mdir) {
         isDir[0] = 0;
         count = 1;
         scanLib();
-        if (count == 1) snprintf(status, sizeof status, "No .gsc files found. Put them in /switch/mw2loader/bo2/%s/", mdir);
+        if (count == 1) snprintf(status, sizeof status, "No .gsc files. Add some to the app folder: bo2/%s/", mdir);
     }
     readActive();
 }
@@ -456,8 +458,8 @@ static void drawHome(int sel) {
     SDL_Color white = {232, 238, 248, 255}, grey = {132, 148, 168, 255};
     SDL_Color green = {th->acc[0], th->acc[1], th->acc[2], 255};
     drawBg();
-    drawHeader("Switch NX Mod Loader", white);
-    text(small, "By SwitchBrew", 530, 56, 300, grey);
+    drawHeader("Switch NX Multi Cod Mod Loader", white);
+    text(small, "By SwitchBrew", 760, 56, 300, grey);
     text(small, "Select a game", 64, 112, 300, grey);
     for (int i = 0; i < NGAMES; i++) {
         SDL_Rect r = tileRect(i);
@@ -540,7 +542,7 @@ static void drawSettings(int sel) {
         text(med, v, 860, y + 16, 300, i == sel ? green : grey);
         if (i == 0) boxc(1170, y + 18, 24, 24, th->acc);
     }
-    snprintf(n, sizeof n, "%d image%s found in /switch/mw2loader/ (PNG or JPG)", bgCount - 1, bgCount == 2 ? "" : "s");
+    snprintf(n, sizeof n, "%d image%s found in the app folder (PNG or JPG)", bgCount - 1, bgCount == 2 ? "" : "s");
     text(small, n, 64, 430, 900, grey);
     if (bgFail) text(small, "Could not load that image. Try a smaller PNG or JPG.", 64, 460, 900, grey);
     text(small, "Changes save automatically.", 64, 650, 500, grey);
@@ -630,7 +632,7 @@ static void drawSplash(int pct) {
     else {
         boxc(560, 250, 5, 70, th->acc);
         text(huge, "Switch NX", 580, 220, 640, white);
-        text(big, "Mod Loader", 584, 316, 640, white);
+        text(big, "Multi Cod Mod Loader", 584, 316, 640, white);
     }
     /* loading bar along the bottom */
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
@@ -683,6 +685,10 @@ int main(void) {
     PadState pad;
     SDL_Event ev;
     int sel = 0, top = 0, page = 0, back = 0, srow = 0, gsel = 0, msel = 0, modsFrom = 0;
+    {   /* move an existing mw2loader data folder across, so settings and images carry over */
+        struct stat st;
+        if (stat(ROOT, &st) != 0 && stat(OLDROOT, &st) == 0) rename(OLDROOT, ROOT);
+    }
     mkdir(ROOT, 0777);
     loadSettings();
     if (R_FAILED(plInitialize(PlServiceType_User))) return 1;
