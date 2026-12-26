@@ -444,16 +444,16 @@ static void draw(int sel, int top) {
 }
 
 typedef struct { const char *name, *tag1, *tag2, *icon, *dir; int ready; } Mode;
-typedef struct { const char *name, *sub, *tag, *icon; int ready, nmodes; Mode modes[2]; int warn; const char *scripts, *lib; } Game;
+typedef struct { const char *name, *sub, *tag, *icon; int ready, nmodes; Mode modes[2]; const char *warn[3]; const char *scripts, *lib; } Game;
 static const Game games[] = {
     {"Modern Warfare 2", "Script mods", "MW2", ROOT "/icons/mw2.png", 1},
     {"Black Ops 2", "Multiplayer, Zombies", "BO2", ROOT "/icons/bo2.png", 0, 2,
         {{"Multiplayer", "BO2", "MP", ROOT "/icons/bo2_mp.png", "mp", 1},
-         {"Zombies", "BO2", "ZM", ROOT "/icons/bo2_zm.png", "zm", 1}}, 1, T6SCRIPTS, "bo2"},
+         {"Zombies", "BO2", "ZM", ROOT "/icons/bo2_zm.png", "zm", 1}}, {"Some GSC Files May Not Work Due To Needing", "Porting To Work On This Version Of Blackops II"}, T6SCRIPTS, "bo2"},
     {"Call of Duty 4", "Not set up yet", "COD4", ROOT "/icons/cod4.png", 0, 0},
     {"Call Of Duty Black Ops", "Multiplayer, Zombies", "BO1", ROOT "/icons/bo1.png", 0, 2,
         {{"Multiplayer", "BO1", "MP", ROOT "/icons/bo1_mp.png", "mp", 1},
-         {"Zombies", "BO1", "ZM", ROOT "/icons/bo1_zm.png", "zm", 1}}, 0, BO1SCRIPTS, "bo1"},
+         {"Zombies", "BO1", "ZM", ROOT "/icons/bo1_zm.png", "zm", 1}}, {"Both The Mod Loader And The Call Of Duty Black Ops", "Game Is Currently In Beta.", "Not All GSC Mods May Load."}, BO1SCRIPTS, "bo1"},
 };
 #define NGAMES ((int)(sizeof games / sizeof games[0]))
 static SDL_Texture *icons[NGAMES], *modeIcons[NGAMES][2];
@@ -516,12 +516,14 @@ static void drawHome(int sel) {
         text(med, "A  Yes          B  Cancel", 370, 390, 540, green);
     }
     if (warnDlg) {
-        boxc(240, 230, 800, 260, th->acc);
-        boxc(242, 232, 796, 256, th->panel);
+        int n = 0, by;
+        while (n < 3 && games[sel].warn[n]) n++;
+        by = 330 + n * 36 + 16;
+        boxc(240, 230, 800, by + 60 - 230, th->acc);
+        boxc(242, 232, 796, by + 56 - 230, th->panel);
         text(big, "Please Note*", 280, 258, 720, green);
-        text(med, "Some GSC Files May Not Work Due To Needing", 280, 330, 730, white);
-        text(med, "Porting To Work On This Version Of Blackops II", 280, 366, 730, white);
-        text(med, "A  OK          B  Cancel", 280, 430, 720, green);
+        for (int l = 0; l < n; l++) text(med, games[sel].warn[l], 280, 330 + l * 36, 730, white);
+        text(med, "A  OK          B  Cancel", 280, by, 720, green);
     }
     SDL_RenderPresent(ren);
 }
@@ -783,7 +785,7 @@ int main(void) {
                 if (k & HidNpadButton_A) {
                     if (games[gsel].nmodes) {
                         homeMsg[0] = 0;
-                        if (games[gsel].warn) warnDlg = 1;
+                        if (games[gsel].warn[0]) warnDlg = 1;
                         else { msel = 0; page = 3; continue; }
                     }
                     else if (games[gsel].ready) { loadList(1, games[gsel].name, NULL, NULL, NULL); sel = top = 0; modsFrom = 0; page = 2; continue; }
