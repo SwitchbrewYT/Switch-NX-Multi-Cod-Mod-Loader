@@ -450,7 +450,7 @@ static const Game games[] = {
     {"Black Ops 2", "Multiplayer, Zombies", "BO2", ROOT "/icons/bo2.png", 0, 2,
         {{"Multiplayer", "BO2", "MP", ROOT "/icons/bo2_mp.png", "mp", 1},
          {"Zombies", "BO2", "ZM", ROOT "/icons/bo2_zm.png", "zm", 1}}, {"Some GSC Files May Not Work Due To Needing", "Porting To Work On This Version Of Blackops II"}, T6SCRIPTS, "bo2"},
-    {"Call of Duty 4", "Not set up yet", "COD4", ROOT "/icons/cod4.png", 0, 0},
+    {"Call of Duty 4", "Not supported yet", "COD4", ROOT "/icons/cod4.png", 0, 0, {{0}}, {"This Game Is Currently Not Supported At This Time."}},
     {"Call Of Duty Black Ops", "Multiplayer, Zombies", "BO1", ROOT "/icons/bo1.png", 0, 2,
         {{"Multiplayer", "BO1", "MP", ROOT "/icons/bo1_mp.png", "mp", 1},
          {"Zombies", "BO1", "ZM", ROOT "/icons/bo1_zm.png", "zm", 1}}, {"Both The Mod Loader And The Call Of Duty Black Ops", "Game Is Currently In Beta.", "Not All GSC Mods May Load."}, BO1SCRIPTS, "bo1"},
@@ -523,7 +523,7 @@ static void drawHome(int sel) {
         boxc(242, 232, 796, by + 56 - 230, th->panel);
         text(big, "Please Note*", 280, 258, 720, green);
         for (int l = 0; l < n; l++) text(med, games[sel].warn[l], 280, 330 + l * 36, 730, white);
-        text(med, "A  OK          B  Cancel", 280, by, 720, green);
+        text(med, games[sel].nmodes ? "A  OK          B  Cancel" : "A  OK", 280, by, 720, green);
     }
     SDL_RenderPresent(ren);
 }
@@ -764,7 +764,10 @@ int main(void) {
         if (k & HidNpadButton_Plus) break;
         if (page == 0) {
             if (warnDlg) {
-                if (k & HidNpadButton_A) { warnDlg = 0; msel = 0; homeMsg[0] = 0; page = 3; continue; }
+                if (k & HidNpadButton_A) {
+                    warnDlg = 0;
+                    if (games[gsel].nmodes) { msel = 0; homeMsg[0] = 0; page = 3; continue; }
+                }
                 if (k & HidNpadButton_B) warnDlg = 0;
                 drawHome(gsel);
                 continue;
@@ -783,11 +786,8 @@ int main(void) {
                 if (k & HidNpadButton_AnyRight) { gsel = (gsel + 1) % NGAMES; homeMsg[0] = 0; }
                 if (k & HidNpadButton_AnyLeft) { gsel = (gsel + NGAMES - 1) % NGAMES; homeMsg[0] = 0; }
                 if (k & HidNpadButton_A) {
-                    if (games[gsel].nmodes) {
-                        homeMsg[0] = 0;
-                        if (games[gsel].warn[0]) warnDlg = 1;
-                        else { msel = 0; page = 3; continue; }
-                    }
+                    if (games[gsel].warn[0]) { homeMsg[0] = 0; warnDlg = 1; }
+                    else if (games[gsel].nmodes) { homeMsg[0] = 0; msel = 0; page = 3; continue; }
                     else if (games[gsel].ready) { loadList(1, games[gsel].name, NULL, NULL, NULL); sel = top = 0; modsFrom = 0; page = 2; continue; }
                     else snprintf(homeMsg, sizeof homeMsg, "%s has no mod support set up yet.", games[gsel].name);
                 }
