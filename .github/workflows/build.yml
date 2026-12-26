@@ -7,7 +7,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make
+      - run: cp mw2-patch-loader.nro "Switch NX Multi Cod Mod Loader.nro"
       - uses: actions/upload-artifact@v4
         with:
-          name: mw2-patch-loader
-          path: mw2-patch-loader.nro
+          name: Switch NX Multi Cod Mod Loader
+          path: Switch NX Multi Cod Mod Loader.nro
